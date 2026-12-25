@@ -109,14 +109,14 @@ class Database(OfficeApp):
     def all_menus(self):
         return [
             self.file_menu((_("&Import a table (CSV, XLSX, ODS, DBF)..."), "", "import"),
-                           (_("E&xport to CSV, XLSX, HTML..."), "", "export")),
+                           (_("Expor&t to CSV, XLSX, HTML..."), "", "export")),
             (_("&Edit"), [
                 (_("&Undo"), "C-z", "undo"), (_("&Redo"), "C-y", "redo"), None,
                 (_("&Copy"), "C-c", "copy"), (_("&Paste"), "C-v", "paste"), (_("Copy the whole r&ecord"), "", "copy_record"), None,
-                (_("&Find..."), "F7", "find"), (_("Find &next"), "S-F7", "find_next"), (_("&Go to record..."), "C-g", "goto")]),
+                (_("&Find text..."), "F7", "find"), (_("Find &next"), "S-F7", "find_next"), (_("&Go to record..."), "C-g", "goto")]),
             (_("&Records"), [
                 (_("&New record"), "Ins", "add"), (_("&Duplicate"), "C-d", "duplicate"), (_("De&lete"), "F8", "delete"), None,
-                (_("&Filter..."), "F5", "filter"), (_("Only with the &same value"), "S-F5", "filter_by"),
+                (_("&Filter..."), "F5", "filter"), (_("Only with the same &value"), "S-F5", "filter_by"),
                 (_("Show &all"), "", "show_all"), (_("&Sort..."), "F6", "sort"), None,
                 (_("Remember the filter and the &order..."), "", "keep_query"), (_("&Remembered filters..."), "", "queries"), None,
                 (_("Fill the field in all shown re&cords..."), "", "fill")]),

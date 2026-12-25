@@ -341,7 +341,8 @@ class Table:
 
 
 def months():
-    return [m[:3].lower() if get_language() != "en" else m[:3] for m in
+    n = 4 if get_language() == "fr" else 3
+    return [m[:n].lower() if get_language() != "en" else m[:n] for m in
             _("January February March April May June July August September October November December").split()]
 
 

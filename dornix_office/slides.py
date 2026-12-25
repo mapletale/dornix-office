@@ -193,7 +193,7 @@ class Slides(OfficeApp):
             (_("&Edit"), [
                 (_("&Undo"), "C-z", "undo"), (_("&Redo"), "C-y", "redo"), None,
                 (_("Cu&t"), "C-x", "cut"), (_("&Copy"), "C-c", "copy"), (_("&Paste"), "C-v", "paste"), None,
-                (_("&Find..."), "F7", "find"), (_("Find &next"), "S-F7", "find_next"),
+                (_("&Find text..."), "F7", "find"), (_("Find &next"), "S-F7", "find_next"),
                 (_("&Go to slide..."), "C-g", "goto")]),
             (_("S&lide"), [
                 (_("&New slide"), "F9", "new_slide"), (_("&Duplicate"), "C-d", "duplicate"),
@@ -201,7 +201,7 @@ class Slides(OfficeApp):
                 (_("Move &up"), "M-Up", "slide_up"), (_("Move d&own"), "M-Down", "slide_down"), None,
                 (_("&Title slide"), "F4", "cover"), (_("&Hide in the show"), "", "hide"),
                 (_("&Split a long slide"), "", "split")]),
-            (_("&Insert"), [
+            (_("I&nsert"), [
                 (_("&Picture..."), "", "picture"), (_("&Table..."), "", "table"),
                 (_("Two &columns"), "", "columns"), (_("&Link..."), "", "link"), (_("Code &block"), "", "code")]),
             (_("F&ormat"), [

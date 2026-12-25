@@ -159,14 +159,14 @@ class Calendar(PersonalApp):
                 (_("&Close window"), "C-w", "close"), (_("E&xit"), "M-x", "quit")]),
             (_("&Edit"), [
                 (_("New &event..."), "F9", "new_event"), (_("New &task..."), "F6", "new_task"), None,
-                (_("E&dit..."), "F4", "edit"), (_("Dup&licate"), "C-d", "duplicate"),
+                (_("E&dit..."), "F4", "edit"), (_("Dupl&icate"), "C-d", "duplicate"),
                 (_("De&lete"), "F8", "delete"), (_("Task is do&ne"), "", "done"), None,
                 (_("&Undo"), "C-z", "undo"), (_("&Redo"), "C-y", "redo"), None,
                 (_("&Copy as text"), "C-c", "copy"), (_("Delete tasks that are done"), "", "clean")]),
             (_("&Search"), [
                 (_("&Find..."), "F7", "find"), (_("&Today"), "F5", "today"), (_("&Go to date..."), "C-g", "goto")]),
             (_("&View"), [
-                (_("&Month"), "", "month"), (_("&Week"), "", "week"), (_("&Day"), "", "day"),
+                (_("Mo&nth"), "", "month"), (_("&Week"), "", "week"), (_("&Day"), "", "day"),
                 (_("What is a&head"), "", "list"), (_("Tas&ks"), "", "tasks"), None] + self.view_items()),
             self.window_menu(),
             self.help_menu(),

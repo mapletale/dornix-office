@@ -7,11 +7,11 @@ import sys
 from ded import config, encodings
 from ded.i18n import _, set_language
 
-from . import __version__, settings
+from . import __version__, settings, tr
 
 
 def main(argv=None):
-    from . import tr  # noqa: F401 - adds the texts of the office to those of ded
+    tr.install()
     set_language(settings.first_language() or config.load_config()["language"])
     from .shell import PROGRAMS, Office
     ap = argparse.ArgumentParser(

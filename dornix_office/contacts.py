@@ -338,7 +338,7 @@ class Contacts(PersonalApp):
                 (_("&Close window"), "C-w", "close"), (_("E&xit"), "M-x", "quit")]),
             (_("&Edit"), [
                 (_("&New contact..."), "F9", "new_person"), (_("&Edit..."), "F4", "edit"),
-                (_("D&uplicate"), "C-d", "duplicate"), (_("&Delete"), "F8", "delete"), None,
+                (_("Dupl&icate"), "C-d", "duplicate"), (_("&Delete"), "F8", "delete"), None,
                 (_("&Undo"), "C-z", "undo"), (_("&Redo"), "C-y", "redo"), None,
                 (_("&Copy the card"), "C-c", "copy"), (_("Copy the e&mail"), "", "copy_email"),
                 (_("Copy the &phone"), "", "copy_phone"), (_("All emails of the &list"), "", "copy_emails"), None,
