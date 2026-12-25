@@ -573,7 +573,7 @@ class Calendar(PersonalApp):
                 self.cmd_new_event()
         elif k == " " and self.current():
             self.cmd_done()
-        elif isinstance(k, str) and len(k) == 1 and k in "12345" and not self.inside:
+        elif isinstance(k, str) and len(k) == 1 and k in "12345":
             r = self._ask_or_view(k)
             if r is not None:
                 self._quick(r)

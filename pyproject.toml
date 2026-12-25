@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dornix-office"
+dynamic = ["version"]
+description = "Dornix Office: text, spreadsheet, database, slides, calendar and contacts in the terminal, in the spirit of MS Works"
+readme = "README.md"
+requires-python = ">=3.8"
+authors = [{ name = "mapletale" }]
+keywords = ["office", "spreadsheet", "presentation", "database", "calendar", "terminal", "curses", "tui"]
+classifiers = [
+    "Environment :: Console :: Curses",
+    # Named here because Python 3.8 has no setuptools that knows license = "MIT", see dornix-editor
+    "License :: OSI Approved :: MIT License",
+    "Natural Language :: English",
+    "Natural Language :: French",
+    "Natural Language :: Russian",
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Topic :: Office/Business :: Office Suites",
+]
+dependencies = [
+    # The text editor of the office. Other programs use its menus and dialogs, also the inner ones,
+    # so a new line of versions has to be tried first.
+    "dornix-editor>=0.8.4,<0.9",
+    "openpyxl>=3.1",
+]
+
+[project.urls]
+Homepage = "https://dornix.com"
+Source = "https://github.com/mapletale/dornix-office"
+Issues = "https://github.com/mapletale/dornix-office/issues"
+
+[project.scripts]
+dornix = "dornix_office.main:main"
+dornix-office = "dornix_office.main:main"
+
+[tool.setuptools]
+packages = ["dornix_office"]
+
+[tool.setuptools.dynamic]
+version = { attr = "dornix_office.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

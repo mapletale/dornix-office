@@ -313,10 +313,12 @@ def _start_safe(t):
 def show(blocks):
     """Markdown that is pleasant to read and to edit."""
     out = []
-    before = None
+    before = top = None
     for b in blocks:
         kind = b[0]
-        if out and not (kind == before == "li") and not (kind == "p" and b[1].isdigit() and before == "indent"):
+        other = kind == "li" and not b[1] and top is not None and top != (b[2] is None)     # bullets, then numbers
+        top = (b[2] is None if not b[1] else top) if kind == "li" else None
+        if out and not (kind == before == "li" and not other) and not (kind == "p" and b[1].isdigit() and before == "indent"):
             out.append("")
         before = "indent" if kind == "p" and b[1].isdigit() else kind
         if kind == "h":

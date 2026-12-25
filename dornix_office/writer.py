@@ -95,7 +95,7 @@ class Writer(Ded):
 
     def cmd_quit(self):
         if self.may_quit():
-            self.finish()
+            self.shut()
             self.leave(None)
 
     def may_quit(self):
@@ -105,7 +105,7 @@ class Writer(Ded):
         self.running = True
         return done
 
-    def finish(self):
+    def shut(self):
         for d in self.docs:
             self._drop_autosave(d)
         self.closed = True
@@ -133,7 +133,7 @@ class Writer(Ded):
             elif i == 4:
                 items += [None, (_("&Headings, lists, tables..."), "S-F4", "markup")]
             elif i == 7:
-                items += [None, (_("Fill in &letters from a list..."), "", "merge"), (_("Field of a l&etter..."), "", "field")]
+                items += [None, (_("Mail mer&ge: letters from a list..."), "", "merge"), (_("Fiel&d of a letter..."), "", "field")]
             menus.append((title, items))
         return menus
 
@@ -147,10 +147,7 @@ class Writer(Ded):
     def cmd_menu(self):
         self.run_menu(1)
 
-    def cmd_help(self):
-        from ded.helptext import help_text as ded_help
-        from .helptext import help_text
-        self.ui.view_text(_("Help - keys (Esc - close)"), help_text("writer", get_language()) + "\n\n" + ded_help(get_language()))
+    cmd_help = OfficeApp.cmd_help
 
     # ================================================================ files
     def open_path(self, path, codec=None, quiet=False, log=True, locks=(), restore=False):

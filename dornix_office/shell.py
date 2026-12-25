@@ -294,7 +294,7 @@ class Office:
                     asker.leave(app)
                 return
         for app in self.apps.values():
-            app.finish()
+            app.shut()
         self.stopped = True
         asker.running = False
 

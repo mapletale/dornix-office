@@ -701,6 +701,7 @@ def load_ods(book, z):
     if not sheets:
         raise FormatError(_("There are no sheets with cells in this file"))
     book.sheets, book.active = tuple(sheets), 0
+    _ods_frozen_in(book, z)
     for d in body.iter(_q("table:named-range")):
         name, ref = d.get(_q("table:name")), d.get(_q("table:cell-range-address"))
         if name and ref:
@@ -715,6 +716,47 @@ def load_ods(book, z):
     if any(n.startswith("Pictures/") for n in z.namelist()):
         lost.append(_("pictures"))
     book.lossy = ", ".join(lost) or False
+
+
+_CONFIG = "urn:oasis:names:tc:opendocument:xmlns:config:1.0"
+
+
+def _ods_frozen_in(book, z):
+    """Rows and columns that stay in place are kept in the settings of the file."""
+    try:
+        root = ET.fromstring(z.read("settings.xml"))
+    except (KeyError, ET.ParseError):
+        return
+    for el in root.iter("{%s}config-item-map-entry" % _CONFIG):
+        s = book.find(el.get("{%s}name" % _CONFIG) or "")
+        if s is None:
+            continue
+        v = {i.get("{%s}name" % _CONFIG): (i.text or "").strip() for i in el.findall("{%s}config-item" % _CONFIG)}
+        r, c = [int(v[n + "SplitPosition"]) if v.get(n + "SplitMode") == "2" and v.get(n + "SplitPosition", "").isdigit() else 0
+                for n in ("Vertical", "Horizontal")]
+        s.freeze = r, c
+
+
+def _ods_frozen_out(book):
+    def item(name, kind, v):
+        return '<config:config-item config:name="%s" config:type="%s">%s</config:config-item>' % (name, kind, v)
+    tables = []
+    for s in book.sheets:
+        r, c = s.freeze
+        if r or c:
+            tables.append('<config:config-item-map-entry config:name=%s>%s</config:config-item-map-entry>' % (quoteattr(s.name), "".join((
+                item("HorizontalSplitMode", "short", 2 if c else 0), item("VerticalSplitMode", "short", 2 if r else 0),
+                item("HorizontalSplitPosition", "int", c), item("VerticalSplitPosition", "int", r),
+                item("ActiveSplitRange", "short", 3 if r and c else 1 if c else 2), item("PositionRight", "int", c),
+                item("PositionBottom", "int", r)))))
+    if not tables:
+        return None
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<office:document-settings xmlns:office="%s" xmlns:config="%s" '
+            'xmlns:ooo="http://openoffice.org/2004/office" office:version="1.2"><office:settings>'
+            '<config:config-item-set config:name="ooo:view-settings"><config:config-item-map-indexed config:name="Views">'
+            '<config:config-item-map-entry>%s<config:config-item-map-named config:name="Tables">%s</config:config-item-map-named>'
+            '</config:config-item-map-entry></config:config-item-map-indexed></config:config-item-set></office:settings>'
+            '</office:document-settings>' % (_NS["office"], _CONFIG, item("ViewId", "string", "view1"), "".join(tables)))
 
 
 def _ods_style_in(st):
@@ -968,6 +1010,8 @@ def dump_ods(book):
     body = []
     for s in book.sheets:
         h, w = s.size()
+        for r, c in [m[2:] for m in s.merges] + list(s.notes):       # these can lie on empty cells
+            h, w = max(h, r + 1), max(w, c + 1)
         body.append('<table:table table:name=%s>' % quoteattr(s.name))
         for c in range(max(w, 1)):
             body.append('<table:table-column table:style-name="%s"%s/>' % (
@@ -1011,10 +1055,14 @@ def dump_ods(book):
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(zipfile.ZipInfo("mimetype"), kind)       # first and not compressed
         z.writestr("content.xml", content)
+        frozen = _ods_frozen_out(book)
+        if frozen:
+            z.writestr("settings.xml", frozen)
         z.writestr("META-INF/manifest.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<manifest:manifest '
                    'xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2">'
                    '<manifest:file-entry manifest:full-path="/" manifest:media-type="%s"/><manifest:file-entry '
-                   'manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>' % kind)
+                   'manifest:full-path="content.xml" manifest:media-type="text/xml"/>%s</manifest:manifest>' % (
+                       kind, '<manifest:file-entry manifest:full-path="settings.xml" manifest:media-type="text/xml"/>' if frozen else ""))
     return out.getvalue()
 
 

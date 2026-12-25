@@ -56,11 +56,6 @@ def test_placeholders_and_hot_letters():
             assert (parse_hot(en)[1] >= 0) == (parse_hot(t)[1] >= 0), en
 
 
-class Office:
-    def __getattr__(self, name):
-        raise AttributeError(name)
-
-
 @pytest.mark.parametrize("lang", ["en", "ru", "fr"])
 def test_letters_of_menus(lang):
     from dornix_office.calendars import Calendar
@@ -69,6 +64,7 @@ def test_letters_of_menus(lang):
     from dornix_office.sheets import Sheets
     from dornix_office.shell import Home
     from dornix_office.slides import Slides
+    from dornix_office.writer import Writer
     i18n.set_language(lang)
     wrong = []
     for cls in (Home, Sheets, Database, Slides, Calendar, Contacts):
@@ -85,4 +81,15 @@ def test_letters_of_menus(lang):
                     if ch in seen:
                         wrong.append("%s %s: %s / %s" % (cls.NAME, parse_hot(title)[0], seen[ch], lb))
                     seen[ch] = lb
+    app = Writer.__new__(Writer)
+    from ded.app import App
+    before = {t: [i for i in items if i] for t, items in App._all_menus(app)}
+    for title, items in app._all_menus()[1:]:
+        taken = {parse_hot(i[0])[0][parse_hot(i[0])[1]].lower() for i in before[title]}
+        for i in items:
+            if i and i not in before[title]:
+                text, at = parse_hot(i[0])
+                if text[at].lower() in taken:
+                    wrong.append("writer %s: %s, free are %s" % (title, i[0], [c for c in text.lower() if c not in taken]))
+                taken.add(text[at].lower())
     assert wrong == []

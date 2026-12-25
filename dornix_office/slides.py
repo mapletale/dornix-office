@@ -250,10 +250,6 @@ class Slides(OfficeApp):
 
     # ================================================================ drawing
     def draw_body(self, y, h, W):
-        if self.doc is None:            # while the first file is being opened
-            for i in range(h):
-                self.ui.fill(y + i, 0, W, self.pal["text"])
-            return None
         self._load()
         p, ui, d = self.pal, self.ui, self.doc
         lw = max(16, min(34, W // 4))
@@ -267,7 +263,7 @@ class Slides(OfficeApp):
         self.zones = {}
         cursor = None
         fw = w // 2 if side else w
-        spots = [(TITLE, y, 1, _("Title")), (BODY, y + 2, h - nh - 4, _("Text")), (NOTES, y + h - nh, nh, _("Notes for the speaker"))]
+        spots = [(TITLE, y, 1, _("Heading")), (BODY, y + 2, h - nh - 4, _("Text")), (NOTES, y + h - nh, nh, _("Notes for the speaker"))]
         for pane, yy, hh, name in spots:
             on = self.pane == pane
             if pane == TITLE:
@@ -333,8 +329,6 @@ class Slides(OfficeApp):
 
     def status_parts(self):
         d = self.doc
-        if d is None:
-            return []
         return [(" %s " % _("Slide %d of %d") % (d.at + 1, len(d.slides)), "status_hi"),
                 (" %s " % theme_names()[d.theme], "status")]
 

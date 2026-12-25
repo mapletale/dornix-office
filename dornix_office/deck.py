@@ -817,7 +817,7 @@ def _read_slide(z, part, root, media, own):
     walk(tree if tree is not None else ())
     left = [f for f in found if f[0][0] < SW * 0.42]
     right = [f for f in found if f[0][0] >= SW * 0.42]
-    two = left and right and not cover and any(abs(a[0][1] - b[0][1]) < 900000 for a in left for b in right)
+    two = left and right and not cover and (lay is not None and lay.get("type") == "twoObj" or any(abs(a[0][1] - b[0][1]) < 900000 for a in left for b in right))
     if two:
         body = "\n\n".join(t for _p0, t in left) + "\n\n" + COLUMNS + "\n\n" + "\n\n".join(t for _p0, t in right)
     else:

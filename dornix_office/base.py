@@ -235,6 +235,10 @@ class OfficeApp:
 
     def draw(self, show_cursor=True):
         H, W = self.layout()
+        if self.DOC and not self.docs:          # while the first file is being opened
+            self.scr.erase()
+            self.draw_menubar(W)
+            return self.scr.refresh()
         if H < 8 or W < 30:
             self.scr.erase()
             self.ui.put(0, 0, _("Window too small"), 0)
@@ -439,7 +443,7 @@ class OfficeApp:
         """Ask about what is not saved. False: the person has changed their mind."""
         return all(self._may_close(d, _("Exit")) for d in list(self.docs))
 
-    def finish(self):
+    def shut(self):
         """Closed for good: recovery copies are not needed."""
         for d in self.docs:
             self._drop_copy(d)
@@ -448,7 +452,7 @@ class OfficeApp:
 
     def cmd_quit(self):
         if self.may_quit():
-            self.finish()
+            self.shut()
             self.leave(None)
 
     def language_changed(self):
@@ -472,8 +476,8 @@ class OfficeApp:
             self.message(_("Nothing to redo"))
 
     def cmd_help(self):
-        from .helptext import help_text
-        self.ui.view_text(_("Help - keys (Esc - close)"), help_text(self.NAME, get_language()))
+        from .helptext import fitted, help_text
+        self.ui.view_text(_("Help - keys (Esc - close)"), fitted(help_text(self.NAME, get_language()), self.ui.size()[1] - 8))
 
     def cmd_about(self):
         from ded import __version__ as ded_version, sysinfo
@@ -616,8 +620,9 @@ class OfficeApp:
         ext = ext_of(doc.path) if doc.path else ""
         if ext not in dict(self.SAVE):
             ext = self.SAVE[0][0]
-        name = os.path.splitext(doc.name)[0] + ext
-        path = self.ask_path(_("Save as"), name, self.SAVE, doc.path)
+        name = os.path.splitext(doc.name)[0] + ext if doc.path else doc.title or ""
+        title = _("Save as") + " (%s)" % ", ".join(e for e, _n in self.SAVE)
+        path = self.ask_path(title, name, self.SAVE, doc.path)
         if not path:
             return self._not_saved(doc)
         return self.save_doc(doc, path)
@@ -756,7 +761,7 @@ class OfficeApp:
         """make(extension) returns the bytes of the new file."""
         if not self._may_leave(title):
             return
-        name = os.path.splitext(self.doc.name)[0] + formats[0][0]
+        name = os.path.splitext(self.doc.name)[0] + formats[0][0] if self.doc.path else self.doc.title or ""
         if self.doc.path and name == os.path.basename(self.doc.path):
             name = os.path.splitext(name)[0] + "-export" + formats[0][0]
         path = self.ask_path(title, name, formats)
