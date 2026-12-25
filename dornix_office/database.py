@@ -9,7 +9,7 @@ from ded.i18n import N_, _
 from ded.textutil import display_width
 from ded.ui import LineEdit, _wrap, clip
 
-from . import numfmt
+from . import formats, numfmt
 from .base import FormatError, OfficeApp, ext_of
 from .cards import OPS, TYPES, Cards, Field, clean_name, op_names, total_names, type_names, yes
 from .formula import FormulaError
@@ -54,7 +54,7 @@ class Database(OfficeApp):
     NAME = "base"
     TITLE = N_("Database")
     DOC = Cards
-    OPEN = (".dxdb", ".dbf", ".csv", ".tsv", ".xlsx", ".xlsm", ".ods")
+    OPEN = (".dxdb", ".dbf") + formats.TABLES + formats.OFFICE_TABLES
     SAVE = ((".dxdb", "Dornix Office"),)
     FKEYS = [("1", N_("Help"), "help"), ("2", N_("Save"), "save"), ("3", N_("Open"), "open"),
              ("4", N_("Card"), "card"), ("5", N_("Filter"), "filter"), ("6", N_("Sort"), "sort"),

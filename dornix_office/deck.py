@@ -10,8 +10,8 @@ from ded.i18n import _
 from ded.textutil import display_width
 
 from . import markup
-from .base import FileDoc, FormatError
-from .markup import _BAD, _HEADER, _join, _q, _x, _zip, open_zip, plain, read_xml
+from .base import FileDoc
+from .markup import _BAD, _HEADER, _join, _q, _x, _zip, plain, read_xml
 
 COLUMNS = "|||"             # a line between two columns of a slide
 PICTURE = re.compile(r"!\[([^\]]*)\]\(([^)\n]+)\)\s*$")
@@ -84,17 +84,10 @@ class Deck(FileDoc):
         elif not data:
             return
         else:
-            z = open_zip(data)
-            names = set(z.namelist())
-            if "ppt/presentation.xml" in names:
-                self.slides, self.media, theme, own = read_pptx(z, names)
-                self.theme = theme if theme in THEMES else "Light"
-                if not own:
-                    self.lossy = _("the design, places on the slide, animation, charts")
-            elif "content.xml" in names:
-                self.slides, self.media = read_odp(z)
-            else:
-                raise FormatError(_("The file is damaged or is not a presentation"))
+            from .formats import read_slides
+            self.slides, self.media, theme, _own, lost = read_slides(data, ext)
+            self.theme = theme if theme in THEMES else "Light"
+            self.lossy = lost or False
         self.slides = self.slides or (Slide(cover=True),)
         self.at = min(self.at, len(self.slides) - 1)
 
@@ -734,6 +727,29 @@ def read_pptx(z, names):
     return tuple(slides), media, theme, own
 
 
+def title_from(found):
+    """The title of a slide where it is an ordinary text: one short line above all others. It is taken out."""
+    if len(found) < 2:
+        return ""
+    top = min(found, key=lambda f: f[0][1])
+    text = top[1].strip()
+    m = re.match(r"-> (.*) <-$|(.*) ->$", text)
+    line = (m.group(1) or m.group(2)) if m else text
+    if "\n" in text or len(line) > 90 or re.match(r"[-*+>#|!`]|\d+[.)] |->", line) or any(f[0][1] == top[0][1] for f in found if f is not top):
+        return ""
+    found.remove(top)
+    return line
+
+
+def arrange(found, width, cover, two, near, in_order=False):
+    """The text of a slide from its parts [((x, y), text)]: from top to bottom, in one or two columns."""
+    left = [f for f in found if f[0][0] < width * 0.42]
+    right = [f for f in found if f[0][0] >= width * 0.42]
+    if left and right and not cover and (two or any(abs(a[0][1] - b[0][1]) < near for a in left for b in right)):
+        return "\n\n".join(t for _p0, t in left) + "\n\n" + COLUMNS + "\n\n" + "\n\n".join(t for _p0, t in right)
+    return "\n\n".join(t for _p0, t in (found if in_order else sorted(found, key=lambda f: f[0][1])))
+
+
 def _read_slide(z, part, root, media, own):
     rels = _read_rels(z, part)
     title, cover, found, notes = "", False, [], ""
@@ -760,6 +776,8 @@ def _read_slide(z, part, root, media, own):
             tag = el.tag.rpartition("}")[2]
             if tag == "grpSp":
                 walk(el)
+            elif tag == "AlternateContent":     # a new kind of thing and how old programs should show it
+                walk(el[-1] if len(el) else ())
             elif tag == "sp":
                 body = el.find(_p("txBody"))
                 if body is None:
@@ -772,6 +790,8 @@ def _read_slide(z, part, root, media, own):
                     spans = []
                     for p in body.findall(_a("p")):
                         spans += ([(" ", "", None)] if spans else []) + _spans_in(p, rels)
+                    if all("b" in m for t, m, _k in spans if t.strip()):       # titles are bold anyway
+                        spans = [(t, m.replace("b", ""), k) for t, m, k in spans]
                     title = markup._spans_text(spans).replace("\n", " ").strip()
                     cover = kind == "ctrTitle"
                     continue
@@ -783,6 +803,9 @@ def _read_slide(z, part, root, media, own):
             elif tag == "graphicFrame":
                 tbl = el.find(".//" + _a("tbl"))
                 if tbl is None:
+                    text = _drawn(z, el, rels)
+                    if text:
+                        found.append((_frame_place(el), text))
                     continue
                 rows, align = [], []
                 for tr in tbl.findall(_a("tr")):
@@ -815,13 +838,9 @@ def _read_slide(z, part, root, media, own):
                     found.append((place(el), "![%s](%s)" % (alt.strip(), name)))
     tree = root.find(_p("cSld") + "/" + _p("spTree"))
     walk(tree if tree is not None else ())
-    left = [f for f in found if f[0][0] < SW * 0.42]
-    right = [f for f in found if f[0][0] >= SW * 0.42]
-    two = left and right and not cover and (lay is not None and lay.get("type") == "twoObj" or any(abs(a[0][1] - b[0][1]) < 900000 for a in left for b in right))
-    if two:
-        body = "\n\n".join(t for _p0, t in left) + "\n\n" + COLUMNS + "\n\n" + "\n\n".join(t for _p0, t in right)
-    else:
-        body = "\n\n".join(t for _p0, t in (found if own else sorted(found, key=lambda f: f[0][1])))
+    if not title and not own:
+        title = title_from(found)
+    body = arrange(found, SW, cover, lay is not None and lay.get("type") == "twoObj", 900000, own)
     for kind, to in rels.values():
         if kind == "notesSlide":
             nroot = read_xml(z, to)
@@ -831,6 +850,53 @@ def _read_slide(z, part, root, media, own):
                 if ph is not None and ph.get("type") == "body" and body_ is not None:
                     notes = "\n".join(plain(_spans_in(p, {})) for p in body_.findall(_a("p"))).strip("\n")
     return Slide(title=title, body=body, notes=notes, cover=cover, hidden=root.get("show") in ("0", "false"))
+
+
+def _drawn(z, el, rels):
+    """A chart as a table of its numbers, SmartArt as a list."""
+    for x in el.iter():
+        tag = x.tag.rpartition("}")[2]
+        if tag == "chart":
+            root = read_xml(z, rels.get(x.get("{%s}id" % _R), (None, ""))[1] or "")
+            return _chart_table(root) if root is not None else ""
+        if tag == "relIds":
+            root = read_xml(z, rels.get(x.get("{%s}dm" % _R), (None, ""))[1] or "")
+            out = []
+            for pt in root.iter() if root is not None else ():
+                if pt.tag.endswith("}pt") and pt.get("type", "node") in ("node", "asst"):
+                    t = " ".join("".join(r.text or "" for r in p.iter(_a("t"))) for p in pt.iter(_a("p"))).strip()
+                    if t:
+                        out.append(("li", 0, None, [(t, "", None)]))
+            return markup.show(out) if out else ""
+    return ""
+
+
+def _chart_table(root):
+    c = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+
+    def points(el):
+        out = {}
+        for pt in el.iter(c + "pt") if el is not None else ():
+            v = pt.find(c + "v")
+            if (pt.get("idx") or "").isdigit() and int(pt.get("idx")) < 1000:
+                t = v.text or "" if v is not None else ""
+                try:
+                    t = "%g" % round(float(t), 6) if re.search(r"\d\.\d{6}|[eE]", t) else t
+                except ValueError:
+                    pass
+                out.setdefault(int(pt.get("idx")), t)
+        return out
+    series = [(points(s.find(c + "tx")).get(0, ""), points(s.find(c + "cat") if s.find(c + "cat") is not None else s.find(c + "xVal")),
+               points(s.find(c + "val") if s.find(c + "val") is not None else s.find(c + "yVal"))) for s in root.iter(c + "ser")]
+    title = root.find("%schart/%stitle" % (c, c))
+    title = "".join(t.text or "" for t in title.iter(_a("t"))).strip() if title is not None else ""
+    n = max((max(v, default=-1) for _t, _k, v in series), default=-1) + 1
+    if not n:
+        return markup.show([("p", "", [(title, "b", None)])]) if title else ""
+    names = next((k for _t, k, _v in series if k), {})
+    rows = [[""] + [t for t, _k, _v in series]] + [[names.get(i, str(i + 1))] + [v.get(i, "") for _t, _k, v in series] for i in range(n)]
+    out = [("table", [[[(x, "", None)] if x else [] for x in row] for row in rows], [""] + ["r"] * len(series))]
+    return markup.show(([("p", "", [(title, "b", None)])] if title else []) + out)
 
 
 def _frame_place(el):
@@ -865,6 +931,8 @@ def read_odp(z):
             if tag in ("p", "h"):
                 t = text_of(c)
                 if t:
+                    if depth < 0 and out and re.match(r"\s*- ", out[-1]):
+                        out.append("")
                     out.append(("   " * depth + "- " if depth >= 0 else "") + t)
             elif tag in ("list", "list-item", "text-box"):
                 out += lines(c, depth + (tag == "list"))

@@ -25,23 +25,10 @@ MAX_UNZIPPED = 1 << 30
 
 
 def load(book, data, ext):
-    if ext in (".csv", ".tsv", ".tab", ".txt"):
-        return load_csv(book, data, ext)
     if not data:
         return None                     # an empty file is an empty workbook
-    if data[:4] == b"\xd0\xcf\x11\xe0":
-        raise FormatError(_("This is an old Excel file (.xls) or a file with an Excel password.\n"
-                            "Save it as .xlsx in the program that made it."))
-    try:
-        z = zipfile.ZipFile(io.BytesIO(data))
-        if sum(i.file_size for i in z.infolist()) > MAX_UNZIPPED:
-            raise FormatError(_("The file is too big"))
-        names = set(z.namelist())
-    except zipfile.BadZipFile:
-        raise FormatError(_("The file is damaged or is not a workbook"))
-    if "content.xml" in names:
-        return load_ods(book, z)
-    return load_xlsx(book, data, names, z)
+    from .formats import load_workbook
+    return load_workbook(data, ext, book)
 
 
 def dump(book, ext):
@@ -94,24 +81,92 @@ def _lost_name(key):
     return {"macros": _("macros"), "pivot": _("pivot tables"), "pictures": _("pictures"), "slicers": _("slicers"),
             "links": _("links to other files"), "forms": _("buttons and forms"),
             "conditional": _("conditional formatting"), "charts": _("some charts"),
+            "comments": _("comments"), "arrays": _("formulas for several cells at once"), "formulas": _("some formulas"),
             "tables": _("table styles"), "validation": _("lists of allowed values")}[key]
 
 
-def load_xlsx(book, data, names, z):
-    import openpyxl
+_XF = ("numFmtId", "fontId", "fillId", "borderId", "xfId", "quotePrefix", "pivotButton", "applyNumberFormat", "applyFont", "applyFill",
+       "applyBorder", "applyAlignment", "applyProtection")
+_STRINGS = b'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>'
+_MERGE = re.compile(rb'<(?:\w+:)?mergeCell\s[^>]*?ref="([A-Z]+\d+:[A-Z]+\d+)"')
+
+
+def _light(data, z):
+    """(the file without thousands of joined cells, over which openpyxl would think for hours; {sheet: these places})"""
+    found = {}
+    for name in z.namelist():
+        if name.startswith("xl/worksheets/") and name.endswith(".xml"):
+            raw = z.read(name)
+            if raw.count(b"mergeCell ") > 1000:
+                found[name] = [parse_range(m.decode()) for m in _MERGE.findall(raw)]
+    if not found:
+        return data, found
+    parts = {n: z.read(n) for n in z.namelist()}
+    for name in found:
+        parts[name] = re.sub(rb"<((?:\w+:)?mergeCells)[ >].*?</\1>", b"", parts[name], flags=re.S)
+    from .deck import _R, _read_rels
+    from .markup import read_xml
+    rels = _read_rels(z, "xl/workbook.xml")
+    top = read_xml(z, "xl/workbook.xml")
+    names = {rels.get(el.get("{%s}id" % _R), (None, None))[1]: el.get("name") for el in top.iter() if el.tag.endswith("}sheet")}
+    return _zipped(parts), {names.get(part): places for part, places in found.items()}
+
+
+def _zipped(parts):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as new:
+        for name, body in parts.items():
+            new.writestr(name, body)
+    return out.getvalue()
+
+
+def _repaired(data):
+    """A workbook without the things over which openpyxl stumbles."""
+    z = zipfile.ZipFile(io.BytesIO(data))
+    parts = {n: z.read(n) for n in z.namelist()}
+    if "xl/sharedStrings.xml" not in parts:
+        parts["xl/sharedStrings.xml"] = _STRINGS
+    raw = parts.get("xl/styles.xml")
+    if raw:
+        raw = re.sub(rb"<mc:AlternateContent.*?</mc:AlternateContent>", lambda m: b"".join(
+            re.findall(rb"<mc:Fallback[^>]*>(.*?)</mc:Fallback>", m.group(0), re.S)), raw, flags=re.S)
+        raw = re.sub(rb"<((?:\w+:)?(?:cellStyles|extLst|tableStyles))[ >].*?</\1>|<(?:\w+:)?cellStyles[^>]*/>", b"", raw, flags=re.S)
+
+        def only_known(m):
+            kept = [a for a in re.findall(rb'([\w:]+)(\s*=\s*"[^"]*")', m.group(2)) if a[0].decode() in _XF]
+            return b"<" + m.group(1) + b" " + b" ".join(k + v for k, v in kept) + m.group(3)
+        parts["xl/styles.xml"] = re.sub(rb"<((?:\w+:)?xf)\s([^>]*?)(/?>)", only_known, raw)
+    return _zipped(parts)
+
+
+def _open_xlsx(data):
     import warnings
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            wb = openpyxl.load_workbook(io.BytesIO(data))
-    except Exception as e:
-        raise FormatError(_("The file is damaged or is not a workbook") + "\n%s" % (str(e)[:200] or type(e).__name__))
+
+    import openpyxl
+    error = None
+    for mend in (False, True):
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                return openpyxl.load_workbook(io.BytesIO(_repaired(data) if mend else data))
+        except Exception as e:
+            error = error or e
+    raise FormatError(_("The file is damaged or is not a workbook") + "\n%s" % (str(error)[:200] or type(error).__name__))
+
+
+def load_xlsx(book, data, names, z):
+    data, joined = _light(data, z)
+    wb = _open_xlsx(data)
     lost = [key for part, key in _LOST if any(n.startswith(part) for n in names)]
     sheets = []
     styles = {}
+    answers = _Answers(data)
+    tables = _tables_of(wb)
     for ws in wb.worksheets:
         s = Sheet(ws.title)
         sheets.append(s)
+        formulas = {}
+        s.known = _Known(answers, ws.title, formulas)
         for (r, c), x in ws._cells.items():
             if x.value is None and not x.has_style:
                 continue
@@ -122,8 +177,14 @@ def load_xlsx(book, data, names, z):
                 if style is None:
                     style = styles[key] = _style_in(x)
             v, is_text = _value_in(x)
+            if tables and type(v) is str and v[:1] == "=" and not is_text:
+                v = _plain_tables(v, tables, ws.title, r - 1)
             if v is not None or style != PLAIN:
                 s.cells[r - 1, c - 1] = Cell(v, style, is_text)
+                if x.data_type == "f":
+                    formulas[r - 1, c - 1] = v
+            if tables and x.data_type == "f" and (r - 1, c - 1) in formulas:
+                formulas[r - 1, c - 1] = s.cells[r - 1, c - 1].v
             if x.comment:
                 s.notes[r - 1, c - 1] = x.comment.text
         for name, dim in ws.column_dimensions.items():
@@ -136,6 +197,7 @@ def load_xlsx(book, data, names, z):
                     s.hidden_cols |= {c}
         s.hidden_rows = frozenset(r - 1 for r, dim in ws.row_dimensions.items() if dim.hidden)
         s.merges = tuple((m.min_row - 1, m.min_col - 1, m.max_row - 1, m.max_col - 1) for m in ws.merged_cells.ranges)
+        s.merges += tuple(m for m in joined.get(ws.title, ()) if m)
         if ws.freeze_panes:
             area = parse_range(ws.freeze_panes)
             s.freeze = area[:2] if area else (0, 0)
@@ -164,10 +226,107 @@ def load_xlsx(book, data, names, z):
     book.names, book.labels = {}, {}
     for name, d in wb.defined_names.items():
         if d.attr_text and not d.hidden and not name.startswith("_xlnm"):
-            book.names[name.lower()] = "=" + d.attr_text
+            book.names[name.lower()] = _plain_tables("=" + d.attr_text, tables, None, 0) if tables else "=" + d.attr_text
             book.labels[name.lower()] = name
     lost = list(dict.fromkeys(lost))
     book.lossy = ", ".join(_lost_name(k) for k in lost) if lost else False
+
+
+class _Answers:
+    """What the file says the formulas are equal to. Read only when we cannot calculate one of them."""
+
+    def __init__(self, data):
+        self.data = data
+        self.sheets = None
+
+    def of(self, name, r, c):
+        if self.sheets is None:
+            import warnings
+
+            import openpyxl
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    wb = openpyxl.load_workbook(io.BytesIO(self.data), data_only=True)
+                self.sheets = {ws.title: ws._cells for ws in wb.worksheets}
+            except Exception:           # the values are only a help
+                self.sheets = {}
+            self.data = None
+        x = self.sheets.get(name, {}).get((r + 1, c + 1))
+        return None if x is None else _value_in(x)[0]
+
+
+class _Known:
+    """The part of a sheet: Sheet.known for files of openpyxl."""
+
+    def __init__(self, answers, name, formulas):
+        self.answers, self.name, self.formulas = answers, name, formulas
+
+    def get(self, key, other=None):
+        f = self.formulas.get(key)
+        if f is None:
+            return other
+        v = self.answers.of(self.name, *key)
+        return other if v is None else (f, v)
+
+
+def _tables_of(wb):
+    """{name: (sheet, r1, c1, r2, c2, lines of the heading, lines of totals, [columns])}"""
+    out = {}
+    for ws in wb.worksheets:
+        for t in ws.tables.values():
+            area = parse_range(t.ref or "")
+            if area:
+                head = 1 if t.headerRowCount is None else t.headerRowCount
+                out[(t.displayName or t.name or "").lower()] = (ws.title,) + tuple(area) + (
+                    head, t.totalsRowCount or 0, [re.sub(r"_x000[aAdD]_", " ", c.name or "").strip().lower() for c in t.tableColumns])
+    return out
+
+
+_IN_TABLE = re.compile(r"\"(?:[^\"]|\"\")*\"|'(?:[^']|'')*'!|(?<![\w.!\]\\])((?:[^\W\d]|\\)[\w.\\]*)(\[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\])?(?![\w.(!])")
+
+
+def _plain_tables(formula, tables, sheet, row):
+    """Places in "smart tables" (Sales[[#This Row],[Price]]) as ordinary ones."""
+    def change(m):
+        t = tables.get((m.group(1) or "").lower())
+        if t is None:
+            return m.group(0)
+        name, r1, c1, r2, c2, head, total, columns = t
+        rows, cols = set(), []
+        inside = (m.group(2) or "[]")[1:-1]
+        parts = re.findall(r"\[((?:[^\[\]']|'.)*)\]", inside) if "[" in inside else [inside] if inside else []
+        if inside.startswith("@"):
+            rows.add("#this row")
+            parts = parts or [inside[1:]] if inside[1:] else []
+        for p in parts:
+            p = re.sub(r"'(.)", r"\1", p).strip().lower() if p.strip()[:1] != "#" else p.strip().lower()
+            if p[:1] == "#":
+                rows.add(p)
+            elif re.sub(r"\s", " ", p) in columns:
+                cols.append(columns.index(re.sub(r"\s", " ", p)))
+            else:
+                return "#REF!"
+        if cols:
+            c1, c2 = c1 + min(cols), c1 + max(cols)
+        top, end = r1 + head, r2 - total
+        if "#this row" in rows:
+            top = end = row
+        elif "#all" in rows:
+            top, end = r1, r2
+        elif "#headers" in rows:
+            top, end = r1, end if "#data" in rows else r1
+        elif "#totals" in rows:
+            if not total:
+                return "#REF!"
+            top, end = top if "#data" in rows else r2, r2
+        text = "$%s$%d" % (col_name(c1), top + 1)
+        if (top, c1) != (end, c2):
+            text += ":$%s$%d" % (col_name(c2), end + 1)
+        if "#this row" in rows:
+            text = text.replace("$%d" % (row + 1), str(row + 1))
+        return text if name == sheet else quote_sheet(name) + "!" + text
+    return _IN_TABLE.sub(change, formula)
 
 
 def _value_in(x):

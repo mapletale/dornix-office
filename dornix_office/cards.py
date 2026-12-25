@@ -7,7 +7,7 @@ import struct
 
 from ded.i18n import _
 
-from . import numfmt
+from . import formats, numfmt
 from .base import FileDoc, FormatError
 from .dates import fmt_date, parse_date
 from .formula import FormulaError, XlError, col_name, delocalize, localize, parse
@@ -123,7 +123,7 @@ class Cards(FileDoc):
         if ext == ".dbf":
             heads, rows, kinds = read_dbf(data)
             self._from_rows(heads, rows, kinds)
-        elif ext in (".csv", ".tsv", ".tab", ".xlsx", ".xlsm", ".ods"):
+        elif ext in formats.TABLES + formats.OFFICE_TABLES:
             self.load_table(data, ext)
         else:
             self._load_json(data)

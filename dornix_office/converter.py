@@ -7,12 +7,12 @@ from ded import crypt, encodings
 from ded.buffer import store
 from ded.i18n import _
 
-from . import markup
+from . import formats, markup
 from .base import FormatError, ext_of, readable
 
-TABLES = (".xlsx", ".xlsm", ".xltx", ".ods", ".csv", ".tsv", ".tab", ".xls")
-SLIDES = (".pptx", ".ppsx", ".potx", ".pptm", ".odp")
-TEXTS = (".docx", ".odt", ".md", ".markdown", ".txt")
+TABLES = formats.TABLES + formats.OFFICE_TABLES
+SLIDES = formats.SLIDES + formats.OFFICE_SLIDES
+TEXTS = formats.DOCUMENTS + formats.OFFICE_DOCUMENTS + (".md", ".markdown", ".txt", ".html", ".htm", ".xhtml")
 
 
 def convert(data, ext, to, path=None):
@@ -23,7 +23,10 @@ def convert(data, ext, to, path=None):
         d = Cards(path)
         d.load(data, ext)
         return data if to == ext else d.dump(to) if to == ".dxdb" else table(d.workbook(), to)
-    if ext in TABLES:
+    if ext == ".xml" or ext in (".doc", ".xls", ".ppt"):        # these names say little about the content
+        kind = formats.FAMILY.get(formats.open_up(data, ext)[0])
+        ext = {"writer": ".doc", "sheets": ".xls", "slides": ".ppt"}.get(kind, ext)
+    if ext in TABLES or ext in (".html", ".htm", ".xhtml") and to in formats.TABLES + (".dxdb",):
         from .sheet import Workbook
         d = Workbook(path)
         d.load(data, ext)
@@ -41,17 +44,24 @@ def convert(data, ext, to, path=None):
             return by_office(d.dump(".pptx"), ".pptx", to)
         if to in (".pptx", ".md", ".html"):
             return d.dump(to)
+        if to in (".ppt", ".odp"):
+            return by_office(d.dump(".pptx"), ".pptx", to)
         if to == ".txt":
             return d.dump(".md")
     if ext in TEXTS:
-        if ext in (".docx", ".odt"):
-            blocks, title, _lost = markup.read_document(data)
+        if ext not in (".md", ".markdown", ".txt"):
+            blocks, title, _lost = formats.read_document(data, ext)
         else:
             blocks, title = markup.parse(encodings.decode(data)[0].lstrip("\ufeff").replace("\r\n", "\n")), ""
         if to == ".docx":
             return markup.to_docx(blocks, title)
         if to == ".odt":
             return markup.to_odt(blocks, title)
+        if to == ".rtf":
+            from . import rtf
+            return rtf.write(blocks, title)
+        if to == ".doc":
+            return by_office(markup.to_docx(blocks, title), ".docx", to)
         if to == ".html":
             name = title or os.path.splitext(os.path.basename(path or ""))[0] or _("Untitled")
             return markup.to_html(blocks, name).encode("utf-8", "replace")
@@ -71,7 +81,7 @@ def table(book, to):
         return book.dump(to)
     if to == ".html":
         return sheetio.dump_html(book)
-    if to == ".pdf":
+    if to in (".pdf", ".xls"):
         return by_office(sheetio.dump_xlsx(book), ".xlsx", to)
     raise FormatError(_("Cannot convert %s to %s") % (_("a table"), to or _("a file without extension")))
 

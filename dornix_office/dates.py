@@ -36,6 +36,11 @@ def full_year(y):
     return y if y >= 100 else y + (2000 if y < 50 else 1900)
 
 
+_MONTHS = "janfebmaraprmayjunjulaugsepoctnovdec"
+_NAME = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+_WORDS = re.compile(r"(?:(\d{1,2})[- ]%s[-, ]+(\d{4}|\d\d)|%s\.? (\d{1,2}),? +(\d{4}))$" % (_NAME, _NAME), re.I)      # 1-Feb-2020
+
+
 def parse_date(text, year=True):
     """A date, or None. year=False: a date without a year is not accepted."""
     s = text.strip()
@@ -43,6 +48,15 @@ def parse_date(text, year=True):
     if m:
         y, mo, d = map(int, m.groups())
     else:
+        m = _WORDS.match(s)
+        if m:
+            d, name, y, name2, d2, y2 = m.groups()
+            mo = _MONTHS.find((name or name2)[:3].lower()) // 3 + 1
+            y, d = full_year(int(y or y2)), int(d or d2)
+            try:
+                return datetime.date(y, mo, d)
+            except ValueError:
+                return None
         m = _DAY.match(s)
         if not m or (m.group(4) is None and not year):
             return None

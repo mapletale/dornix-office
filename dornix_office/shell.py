@@ -17,7 +17,7 @@ from ded.keys import KeyReader
 from ded.textutil import display_width
 from ded.ui import clip
 
-from . import calendars, numfmt, settings
+from . import calendars, formats, numfmt, settings
 from .base import FormatError, OfficeApp, draw_menubar, ext_of
 from .palette import OfficePalette
 from .recover import Copies
@@ -38,9 +38,7 @@ TOOLS = [
     ("read_book", N_("Book reader"), N_("FB2, EPUB, DOCX, ODT, TXT, HTML, Markdown")),
 ]
 # files that a program opens, besides OPEN of its class: known without loading the program
-FILES = {".xlsx": "sheets", ".xlsm": "sheets", ".xltx": "sheets", ".xls": "sheets", ".ods": "sheets",
-         ".csv": "sheets", ".tsv": "sheets", ".tab": "sheets", ".dxdb": "base", ".dbf": "base",
-         ".pptx": "slides", ".ppsx": "slides", ".odp": "slides", ".ics": "calendar", ".vcf": "contacts"}
+FILES = formats.FILES
 BOOKS = (".fb2", ".epub")
 
 
@@ -257,10 +255,11 @@ class Office:
             from .writer import read_book
             read_book(asker or self.home, path)
             return None
-        if asker is not None and ext in asker.OPEN:
+        program = formats.about(path)[0]
+        if asker is not None and ext in asker.OPEN and program in (None, asker.NAME, FILES.get(ext)):
             app = asker
         else:
-            app = self.app(FILES.get(ext, "writer"))
+            app = self.app(program or "writer")
         app.open_path(path)
         if not app.docs:
             self.apps.pop(app.NAME, None)       # nothing was opened: do not leave an empty program

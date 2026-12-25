@@ -77,7 +77,9 @@ class FileDoc(History):
             mark = stamp(path)
             data = f.read()
         lock = None
-        if unlock is not None and crypt.is_encrypted(data):
+        from . import formats
+        protected = unlock is not None and formats.is_locked(data)
+        if protected or unlock is not None and crypt.is_encrypted(data):
             data, lock = unlock(data)
         try:
             self.load(data, ext_of(path))
@@ -85,6 +87,8 @@ class FileDoc(History):
             raise
         except Exception as e:      # a damaged file can break any reader in any way
             raise FormatError(str(e) or type(e).__name__)
+        if protected:
+            self.lossy = ", ".join(x for x in (self.lossy, _("the password of the file")) if x)
         self.forget_history()
         self.path, self.stamp = path, mark
         self.lock = self.disk_lock = lock
@@ -116,7 +120,7 @@ class OfficeApp:
     MENU_ALT = []
 
     # ded's own code, unchanged
-    for _n in ("run_menu", "draw_fkeys", "message", "_busy", "_password_form", "_unlock", "_tell",
+    for _n in ("run_menu", "draw_fkeys", "message", "_busy", "_password_form", "_tell",
                "cmd_password", "_set_password", "_password_kept", "_remove_password", "_drop_old_copies",
                "_new_file", "_not_saved", "_write_over", "_ask_int", "_changed_on_disk", "_available",
                "_set_cursor_shape", "_tty_write", "_setup_mouse", "_toggle_cfg", "_save_cfg", "_may_leave",
@@ -560,6 +564,25 @@ class OfficeApp:
     def _folder(self):
         d = self.doc
         return os.path.dirname(os.path.abspath(d.path)) if d is not None and d.path else os.getcwd()
+
+    def _unlock(self, data, name, locks=()):
+        """ded's own files, and those that Office or LibreOffice have protected by a password."""
+        from . import formats
+        if not formats.is_locked(data):
+            return Ded._unlock(self, data, name, locks)
+        ask = _("\"%s\" is protected by a password.") % name
+        text = ask
+        while True:
+            r = self._password_form(_("Password"), text)
+            if r is None:
+                raise crypt.CryptError("cancel", _("Not opened: %s") % name)
+            if self.panes:
+                self._busy(_("Checking the password..."))
+            plain = formats.unlock(data, r["password"]) if r["password"] else None
+            self.msg = None
+            if plain is not None:
+                return plain, None
+            text = _("Wrong password. Check the keyboard layout and Caps Lock.") + "\n" + ask
 
     def cmd_open(self):
         path = self.ui.file_dialog(_("Open file"), self._folder())

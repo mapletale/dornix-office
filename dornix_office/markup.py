@@ -707,7 +707,6 @@ def _read_docx(z, names):
     lost = set()
     tags = {el.tag for el in root.iter()}
     for tag, about in ((_w("drawing"), _("pictures")), (_w("pict"), _("pictures")), (_w("object"), _("pictures")),
-                       (_w("footnoteReference"), _("footnotes")), (_w("endnoteReference"), _("footnotes")),
                        (_w("commentReference"), _("comments")), (_w("ins"), _("marks of changes")),
                        (_w("del"), _("marks of changes"))):
         if tag in tags:
@@ -735,6 +734,8 @@ def _read_docx(z, names):
             sid, seen = based, seen + 1
         return level, name, num
 
+    notes, boxes = [], []           # [(part, number)] in the order of the text; texts of frames
+
     def spans_of(p, bold_heading=False):
         out = []
 
@@ -747,6 +748,8 @@ def _read_docx(z, names):
                 marks += "".join(m for m, tag in (("b", "b"), ("i", "i")) if m not in marks and _on(base[4], tag))
             if link:
                 marks = marks.replace("u", "")
+            if _on(pr, "vanish"):
+                return
             fonts = pr.find(_w("rFonts")) if pr is not None else None
             if fonts is not None and re.match(r"(Courier|Consolas|.*Mono)", fonts.get(_w("ascii")) or ""):
                 marks += "c"
@@ -772,6 +775,16 @@ def _read_docx(z, names):
                     except ValueError:
                         ch = 0
                     t.append(chr(ch) if 32 < ch < 0xE000 else "•")
+                elif tag == "ruby":                 # the reading is above the letters, here it follows them
+                    for part in ("rubyBase", "rt"):
+                        got = "".join(x.text or "" for x in el.iter(_w("t")) if any(x in list(k.iter()) for k in el.findall(_w(part))))
+                        t.append(got if part == "rubyBase" else "(%s)" % got if got else "")
+                elif tag in ("footnoteReference", "endnoteReference"):
+                    notes.append((tag[:-9] + "s", el.get(_w("id"))))
+                    t.append("[%d]" % len(notes))
+                elif tag in ("drawing", "pict", "object", "AlternateContent"):
+                    new = next((c for c in el if c.tag.endswith("}Choice")), el)
+                    boxes.extend(b for b in new.iter(_w("txbxContent")))
             if t:
                 out.append(("".join(t), marks, link))
 
@@ -782,28 +795,45 @@ def _read_docx(z, names):
                     run(c, link)
                 elif tag == "hyperlink":
                     walk(c, links.get(c.get("{%s}id" % _R)) or link)
-                elif tag in ("ins", "smartTag", "sdt", "sdtContent", "fldSimple", "customXml", "moveTo"):
+                elif tag in ("ins", "smartTag", "sdt", "sdtContent", "fldSimple", "customXml", "moveTo", "bdo", "dir"):
                     walk(c, link)
+                elif tag in ("oMath", "oMathPara"):
+                    out.append(("".join(t.text or "" for t in c.iter() if t.tag.endswith("/math}t")), "", None))
         walk(p, None)
         return _join(out)
 
     blocks = []
+
+    def frames():
+        """Texts in frames come after the paragraph where the frame is fixed."""
+        while boxes:
+            walk_body(boxes.pop(0))
 
     def walk_body(el):
         for c in el:
             tag = c.tag.rpartition("}")[2]
             if tag == "p":
                 paragraph(c)
+                frames()
             elif tag == "tbl":
                 table(c)
+                frames()
             elif tag in ("sdt", "sdtContent", "customXml", "ins"):
                 walk_body(c)
 
     def table(tbl):
         rows, align = [], []
-        for tr in tbl.findall(_w("tr")):
+
+        def parts(el, tag):
+            """Rows or cells, also those inside of content controls."""
+            for c in el:
+                if c.tag == _w(tag):
+                    yield c
+                elif c.tag in (_w("sdt"), _w("sdtContent"), _w("customXml"), _w("ins")):
+                    yield from parts(c, tag)
+        for tr in parts(tbl, "tr"):
             row = []
-            for tc in tr.findall(_w("tc")):
+            for tc in parts(tr, "tc"):
                 cell = []
                 for p in tc.iter(_w("p")):
                     s = spans_of(p)
@@ -895,9 +925,26 @@ def _read_docx(z, names):
                 pass
         blocks.append(("p", align, spans))
 
-    body = root.find(_w("body"))
-    if body is not None:
+    for body in root.findall(_w("body")):
         walk_body(body)
+    if notes:
+        texts = {}
+        for part in ("footnotes", "endnotes"):
+            top = read_xml(z, "word/%s.xml" % part)
+            for note in top if top is not None else ():
+                texts[part, note.get(_w("id"))] = note
+        inside = {el.get(_w("id")): el for tag in ("footnoteReference", "endnoteReference") for el in root.iter(_w(tag)) if len(el)}
+        tail = []
+        found = [texts.get(n) if n in texts else inside.get(n[1]) for n in notes]
+        for i, note in enumerate(found, 1):
+            spans = []
+            for p in note.iter(_w("p")) if note is not None else ():
+                s = spans_of(p)
+                spans += ([("\n", "", None)] if spans and s else []) + s
+            if plain(spans).strip():
+                spans[0] = (spans[0][0].lstrip(),) + spans[0][1:]
+                tail.append(("p", "", [("[%d] " % i, "", None)] + spans))
+        blocks += [("hr",)] * bool(tail) + tail
     _tidy_depths(blocks)
     return blocks, _core_title(z), sorted(lost)
 
@@ -1145,12 +1192,12 @@ def _read_odt(z, names):
     tags = {el.tag for el in text.iter()}
     if any(t.endswith("}frame") for t in tags):
         lost.add(_("pictures"))
-    if _q("text:note") in tags:
-        lost.add(_("footnotes"))
     if _q("office:annotation") in tags:
         lost.add(_("comments"))
     if _q("text:tracked-changes") in tags:
         lost.add(_("marks of changes"))
+
+    notes, boxes = [], []
 
     def spans_of(p, drop=""):
         out = []
@@ -1174,10 +1221,15 @@ def _read_odt(z, names):
                     add("\n", marks, link)
                 elif tag == "span":
                     more = looks.get(c.get(_q("text:style-name")), "")
-                    walk(c, marks + "".join(m for m in more if m not in marks), link)
+                    walk(c, marks + "".join(m for m in more if m not in marks and not (link and m == "u")), link)
                 elif tag == "a":
                     walk(c, marks.replace("u", ""), c.get(_q("xlink:href")))
-                elif tag in ("note", "annotation", "frame", "tracked-changes", "soft-page-break"):
+                elif tag == "note":
+                    notes.append(c.find(_q("text:note-body")))
+                    add("[%d]" % len(notes), marks, link)
+                elif tag == "frame":
+                    boxes.extend(b for b in c if b.tag.endswith("}text-box"))
+                elif tag in ("annotation", "tracked-changes", "soft-page-break"):
                     pass
                 else:
                     walk(c, marks, link)
@@ -1203,8 +1255,14 @@ def _read_odt(z, names):
             names_.append(name.replace("_20_", " ").lower())
         return names_, {"center": "c", "end": "r", "right": "r"}.get(align, ""), page, left
 
+    def frames():
+        """Texts in frames come after the paragraph where the frame is fixed."""
+        while boxes:
+            walk(boxes.pop(0))
+
     def walk(el, depth=-1, styles=None, first=None):
         for c in el:
+            frames()
             tag = c.tag.rpartition("}")[2]
             if tag == "h":
                 try:
@@ -1277,8 +1335,21 @@ def _read_odt(z, names):
                     blocks.append(("table", rows, (align + [""] * n)[:n]))
             elif tag in ("section", "table-of-content", "index-body", "list-item", "numbered-paragraph"):
                 walk(c, depth, styles)
+            elif tag == "frame":
+                boxes.extend(b for b in c if b.tag.endswith("}text-box"))
+        frames()
 
     walk(text)
+    if notes:
+        tail = []
+        for i, body in enumerate(notes, 1):
+            spans = []
+            for p in body.iter(_q("text:p")) if body is not None else ():
+                s = spans_of(p)
+                spans += ([("\n", "", None)] if spans and s else []) + s
+            if plain(spans).strip():
+                tail.append(("p", "", [("[%d] " % i, "", None)] + spans))
+        blocks += [("hr",)] * bool(tail) + tail
     _tidy_depths(blocks)
     title = ""
     meta = read_xml(z, "meta.xml")

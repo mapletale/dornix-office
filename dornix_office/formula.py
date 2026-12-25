@@ -109,6 +109,9 @@ _TOKENS = r"""
     (?P<space>[ \t\r\n\u00a0]+)
   | (?P<str>"(?:[^"]|"")*")
   | (?P<err>\#(?:DIV/0!|N/A|NAME\?|NUM!|REF!|VALUE!|NULL!|CIRC!))
+  | (?P<link>(?:'[^'\[\]]*\[[^'\[\]]*\](?:[^']|'')*'|\[\d+\][\w.]*)!(?:%(ref)s(?::%(ref)s)?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}
+        |\$?\d+:\$?\d+|\#REF!|[^\W\d][\w.]*))
+  | (?P<deep>(?:'[^':]+:[^':]+'|[^\W\d][\w.]*:[^\W\d][\w.]*)!%(ref)s(?::%(ref)s)?(?![\w(.]))
   | (?P<ref>(?:%(sheet)s)?(?:%(ref)s(?::%(ref)s)?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d+:\$?\d+)(?![\w(.]))
   | (?P<badref>(?:%(sheet)s)\#REF!)
   | (?P<num>%(num)s)
@@ -153,6 +156,9 @@ def _split_ref(text):
 _PRIORITY = {"=": 1, "<>": 1, "<": 1, ">": 1, "<=": 1, ">=": 1, "&": 2, "+": 3, "-": 3, "*": 4, "/": 4, "^": 5}
 
 
+_PLACES = ("cell", "range", "name", "call", "join", "cross")       # what can be a reference
+
+
 class _Parser:
     def __init__(self, text):
         self.toks = [t for t in tokens(text) if t[0] != "space"]
@@ -188,6 +194,15 @@ class _Parser:
             node = self.unary()     # Excel: -2^2 is 4, the sign goes first
             return ("neg", node) if op == "-" else node
         node = self.atom()
+        while True:                 # A1:INDEX(...) and A1:B9 B2:C3
+            kind, op, _pos = self.peek()
+            if (kind, op) == ("op", ":") and node[0] in _PLACES:
+                self.next()
+                node = ("join", node, self.atom())
+            elif node[0] in _PLACES and kind in ("ref", "name", "func"):
+                node = ("cross", node, self.atom())
+            else:
+                break
         while self.peek()[:2] == ("op", "%"):
             self.next()
             node = ("pct", node)
@@ -206,6 +221,12 @@ class _Parser:
             return "val", REF
         if kind == "ref":
             return self.ref(s, pos)
+        if kind == "link":
+            return ("link",)            # a cell of another file
+        if kind == "deep":
+            sheets, _x, ref = s.rpartition("!")
+            first, _x, last = sheets.strip("'").partition(":")
+            return ("deep", first, last) + self.ref(ref + (":" + ref if ":" not in ref else ""), pos)[2:]
         if kind == "func":
             return self.call(s)
         if kind == "name":
@@ -688,6 +709,10 @@ def broadcast(fn, *args):
 
 
 # ---------------------------------------------------------------- calculation
+class _Later(BaseException):
+    """Not an error: this cell (key, formula) has to be calculated before."""
+
+
 class Engine:
     """Calculates cells when somebody looks at them and remembers the answers until the
     workbook changes. workbook: find(name), names; sheet: cells {(row, col): cell with .v}."""
@@ -695,7 +720,8 @@ class Engine:
     def __init__(self, workbook):
         self.book = workbook
         self.cache = {}
-        self.busy = set()
+        self.busy = set()           # cells that wait for others: to need one of these is a circle
+        self.depth = 0
         self.where = []             # cells being calculated, the last one is the current
 
     def clear(self):
@@ -715,68 +741,60 @@ class Engine:
         if key in self.busy:
             raise CIRC
         if self.busy:               # asked for from inside of another formula
-            return self._calculate(key, v)
+            if self.depth >= 25:
+                raise _Later(key, v)
+            self.depth += 1
+            try:
+                return self._calculate(key, v)
+            finally:
+                self.depth -= 1
         return self._deep(key, v)
 
     def _deep(self, key, v):
-        """Long chains (a running total of 100 000 lines) must not depend on Python's recursion:
-        first calculate what the formula needs, with a stack of our own."""
-        stack = [(key, v, None)]
+        """Long chains (a running total of 100 000 lines) must not depend on Python's recursion. When a
+        chain gets long, the cell at its end is calculated first and then the waiting ones once more."""
+        waiting = [(key, v)]
         cache = self.cache
-        while stack:
-            key, v, todo = stack[-1]
-            if key in cache:
-                stack.pop()
-                continue
-            if todo is None:
-                todo = self._needs(key[0], v)
-                stack[-1] = key, v, todo
-                self.busy.add(key)
-            pushed = False
-            for k, f in todo:
-                if k not in cache and k not in self.busy:
-                    stack.append((k, f, None))
-                    pushed = True
-                    break
-            if pushed:
-                continue
-            stack.pop()
-            self.busy.discard(key)
-            circular = False
+        while waiting:
+            key, v = waiting[-1]
+            self.depth = 0
             try:
-                res = self._calculate(key, v, final=not stack)
-                circular = res is CIRC and bool(stack)
+                if key not in cache:
+                    self._calculate(key, v)
+                waiting.pop()
+            except _Later as later:
+                self.busy.add(key)
+                waiting.append(later.args)
             except RecursionError:
-                res = cache[key] = CIRC
-            if circular:
-                cache.pop(key, None)    # only a guess: it will be asked for again if needed
-                # do not try it again from the same place
-                k2, v2, t2 = stack[-1]
-                stack[-1] = k2, v2, iter([x for x in t2 if x[0] != key])
+                cache[key] = CIRC
+            if waiting:
+                self.busy.discard(waiting[-1][0])
         return cache[key]
 
-    def _calculate(self, key, v, final=True):
+    def _calculate(self, key, v):
         sheet, r, c = key
         self.busy.add(key)
         self.where.append(key)
         try:
-            res = self.ev(parse(v), sheet)
-            if isinstance(res, Arr):
-                res = self._one_of(res, r, c)
+            res = self._single(parse(v), sheet, r, c)
             if res is None:
                 res = 0
         except XlError as e:
-            res = e
+            e.__traceback__ = e.__context__ = None      # the same object is raised again and again
+            res = e if e not in (NAME, REF) else self._known(sheet, r, c, v, e)
         except FormulaError:
-            res = NAME
+            res = self._known(sheet, r, c, v, NAME)
         finally:
             self.where.pop()
             self.busy.discard(key)
-        if res is not CIRC or final and not self.busy:
-            self.cache[key] = res
-        elif self.busy and res is CIRC:
-            pass                    # part of a circle, decided by the cell that started it
+        self.cache[key] = res
         return res
+
+    @staticmethod
+    def _known(sheet, r, c, formula, error):
+        """What we cannot calculate has the answer that was in the file."""
+        kept = getattr(sheet, "known", {}).get((r, c))
+        return kept[1] if kept is not None and kept[0] == formula else error
 
     @staticmethod
     def _one_of(res, r, c):
@@ -788,40 +806,26 @@ class Engine:
                 return res.at(0, c - res.c1)
         return res.first()
 
-    def _needs(self, sheet, v):
-        """Formulas in the cells this formula mentions."""
-        try:
-            refs = references(v)
-        except FormulaError:
-            return iter(())
-        out = []
-        for ref in refs:
-            if ref[0] == "name":
-                target = self.book.names.get(ref[1].lower())
-                if target:
-                    out += self._needs(sheet, target)
-                continue
-            s = sheet if ref[1] is None else self.book.find(ref[1])
-            if s is None:
-                continue
-            cells = s.cells
-            if ref[0] == "cell":
-                keys = [(ref[2], ref[3])]
-            else:
-                r1, c1, r2, c2 = ref[2:]
-                h, w = s.size()
-                r2, c2 = min(r2, h - 1), min(c2, w - 1)
-                if (r2 - r1 + 1) * max(0, c2 - c1 + 1) > 4 * len(cells) + 64:
-                    keys = [k for k in cells if r1 <= k[0] <= r2 and c1 <= k[1] <= c2]
-                else:
-                    keys = ((r, c) for r in range(r1, r2 + 1) for c in range(c1, c2 + 1))
-            for k in keys:
-                cell = cells.get(k)
-                if cell is not None and type(cell.v) is str and cell.v[:1] == "=" and not cell.text:
-                    key = (s,) + k
-                    if key not in self.cache:
-                        out.append((key, cell.v))
-        return iter(out)
+    def _single(self, node, sheet, r, c, inside=False):
+        """The value of a formula in one cell. A range where one value is needed (=A:A&"!", =LEN(A1:A9))
+        means its cell in the same row or column: files are full of whole columns in such places."""
+        kind = node[0]
+        if kind == "bin":
+            return _apply(node[1], self._single(node[2], sheet, r, c, True), self._single(node[3], sheet, r, c, True))
+        if kind == "neg":
+            return -number(self._single(node[1], sheet, r, c, True))
+        if kind == "pct":
+            return number(self._single(node[1], sheet, r, c, True)) / 100
+        if kind == "call":
+            from .functions import FUNCS
+            f = FUNCS.get(node[1])
+            if f is not None and not f.lazy and not f.refs and any(a is not None and a[0] in ("range", "name") for a in node[2]):
+                node = kind, node[1], [("val", self._single(a, sheet, r, c, True)) if a is not None and a[0] in ("range", "name") else a for a in node[2]]
+        res = self.ev(node, sheet)
+        if inside and isinstance(res, Area) and not (res.height == 1 and (res.width == 1 or res.c1 <= c <= res.c2)
+                                                     or res.width == 1 and res.r1 <= r <= res.r2):
+            raise VALUE
+        return self._one_of(res, r, c) if isinstance(res, Arr) else res
 
     # ------------------------------------------------------------ the tree
     def ev(self, node, sheet):
@@ -852,9 +856,31 @@ class Engine:
             return broadcast(lambda x: number(x) / 100, self.ev(node[1], sheet))
         if kind == "name":
             return self._name(node[1], sheet)
+        if kind in ("join", "cross"):
+            return self._two(kind, self.ref(node[1], sheet), self.ref(node[2], sheet))
+        if kind == "deep":
+            names = [x.name.lower() for x in self.book.sheets]
+            try:
+                i, j = sorted((names.index(node[1].lower()), names.index(node[2].lower())))
+            except ValueError:
+                raise REF
+            return Arr([[v for x in self.book.sheets[i:j + 1] for v in Area(self, x, *node[3:]).flat()]])
+        if kind == "link":
+            raise REF
         if kind == "union":
             return Arr([[v for n in node[1] for v in self._flat(self.ref(n, sheet))]])
         raise VALUE
+
+    def _two(self, kind, a, b):
+        """The range from one place to another, or what two ranges have in common."""
+        if not isinstance(a, Area) or not isinstance(b, Area) or a.sheet is not b.sheet:
+            raise VALUE
+        if kind == "join":
+            return Area(self, a.sheet, min(a.r1, b.r1), min(a.c1, b.c1), max(a.r2, b.r2), max(a.c2, b.c2))
+        r1, c1, r2, c2 = max(a.r1, b.r1), max(a.c1, b.c1), min(a.r2, b.r2), min(a.c2, b.c2)
+        if r1 > r2 or c1 > c2:
+            raise NULL
+        return Area(self, a.sheet, r1, c1, r2, c2)
 
     @staticmethod
     def _flat(v):
@@ -924,29 +950,3 @@ def _good(v):
     if isinstance(v, XlError):
         raise v
     return v
-
-
-@lru_cache(maxsize=50000)
-def references(formula):
-    """All cells, ranges and names a formula mentions."""
-    out = []
-
-    def walk(node):
-        if node is None:
-            return
-        kind = node[0]
-        if kind in ("cell", "range", "name"):
-            out.append(node)
-        elif kind == "bin":
-            walk(node[2])
-            walk(node[3])
-        elif kind in ("neg", "pct"):
-            walk(node[1])
-        elif kind == "call":
-            for a in node[2]:
-                walk(a)
-        elif kind == "union":
-            for a in node[1]:
-                walk(a)
-    walk(parse(formula))
-    return tuple(out)

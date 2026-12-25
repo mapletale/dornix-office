@@ -8,7 +8,7 @@ from ded.i18n import N_, _
 from ded.textutil import display_width
 from ded.ui import clip
 
-from . import markup
+from . import formats, markup
 from .base import FormatError, OfficeApp, readable
 from .deck import COLUMNS, THEMES, Deck, Slide, chunks, from_markdown, picture_size, theme_names, to_markdown
 from .markup import plain
@@ -163,7 +163,7 @@ class Slides(OfficeApp):
     NAME = "slides"
     TITLE = N_("Slides")
     DOC = Deck
-    OPEN = (".pptx", ".ppsx", ".potx", ".pptm", ".odp")
+    OPEN = formats.SLIDES + formats.OFFICE_SLIDES
     SAVE = ((".pptx", "PowerPoint"), (".md", "Markdown"))
     FKEYS = [("1", N_("Help"), "help"), ("2", N_("Save"), "save"), ("3", N_("Open"), "open"),
              ("4", N_("Layout"), "cover"), ("5", N_("Show"), "show"), ("6", N_("Window"), "next_doc"),

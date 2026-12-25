@@ -8,7 +8,7 @@ from ded.i18n import N_, _
 from ded.textutil import display_width
 from ded.ui import LineEdit, clip
 
-from . import charts, numfmt, sheetio
+from . import charts, formats, numfmt, sheetio
 from .base import FormatError, OfficeApp, readable
 from .formula import (MAX_COLS, MAX_ROWS, FormulaError, XlError, cell_name, col_name, cycle_dollars, parse_cell,
                       parse_range, quote_sheet, range_name)
@@ -33,7 +33,7 @@ class Sheets(OfficeApp):
     NAME = "sheets"
     TITLE = N_("Sheets")
     DOC = Workbook
-    OPEN = (".xlsx", ".xlsm", ".xltx", ".ods", ".csv", ".tsv", ".tab", ".xls")
+    OPEN = formats.TABLES + formats.OFFICE_TABLES + (".html", ".htm", ".xml")
     SAVE = ((".xlsx", "Excel"), (".ods", "LibreOffice, OpenOffice"), (".csv", "CSV"), (".tsv", "TSV"))
     FKEYS = [("1", N_("Help"), "help"), ("2", N_("Save"), "save"), ("3", N_("Open"), "open"),
              ("4", N_("Edit"), "edit"), ("5", N_("Date"), "insert_date"), ("6", N_("Window"), "next_doc"),

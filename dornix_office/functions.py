@@ -323,13 +323,20 @@ _ROMAN = [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "X
           (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
 
 
-@func("ROMAN", "number", "math")
-def _roman(x):
+@func("ROMAN", "number, [form]", "math")
+def _roman(x, form=0):
     n = int(number(x))
     if not 0 <= n < 4000:
         raise VALUE
-    s = ""
-    for v, r in _ROMAN:
+    form = 4 if form is False else 0 if form is True else int(number(form))
+    if not 0 <= form <= 4:
+        raise VALUE
+    s, table = "", dict(_ROMAN)            # shorter forms: 499 is LDVLIV, XDIX, VDIV or ID
+    pairs = {1: [(495, "VD"), (45, "VL"), (95, "VC"), (450, "LD"), (950, "LM")], 2: [(490, "XD"), (99, "IC"), (49, "IL"), (990, "XM")],
+             3: [(995, "VM")], 4: [(499, "ID"), (999, "IM")]}
+    for k in range(1, form + 1):
+        table.update(pairs[k])
+    for v, r in sorted(table.items(), reverse=True):
         s += r * (n // v)
         n %= v
     return s
@@ -1157,9 +1164,11 @@ def _datedif(a, b, unit):
     raise NUM
 
 
-@func("DAYS360", "start, end", "date")
-def _days360(a, b):
+@func("DAYS360", "start, end, [european]", "date")
+def _days360(a, b, european=False):
     a, b = _day(a), _day(b)
+    if number(european):
+        return (b.year - a.year) * 360 + (b.month - a.month) * 30 + min(b.day, 30) - min(a.day, 30)
     d1 = min(a.day, 30)
     d2 = 30 if b.day == 31 and d1 == 30 else b.day
     return (b.year - a.year) * 360 + (b.month - a.month) * 30 + d2 - d1
@@ -1288,6 +1297,14 @@ def _get(a, i, j):
     return _raise(v)
 
 
+def _line_of(table, across=False):
+    """The first column or row. Only it is calculated: the rest of the table may need this very cell."""
+    if isinstance(table, Area):
+        r1, c1, r2, c2 = table.used()
+        return [table.at(0, j) for j in range(c2 - c1 + 1)] if across else [table.at(i, 0) for i in range(r2 - r1 + 1)]
+    return table.rows[0] if across else [r[0] for r in table.rows]
+
+
 @func("VLOOKUP", "value, table, column, [approximate]", "lookup", refs=True)
 def _vlookup(what, table, col, approx=True):
     table, col = _table(table), _int(col)
@@ -1295,7 +1312,7 @@ def _vlookup(what, table, col, approx=True):
         raise VALUE
     if col > table.width:
         raise REF
-    i = _find_value(_one(what), [r[0] for r in table.rows], boolean(_one(approx)) if approx is not None else False)
+    i = _find_value(_one(what), _line_of(table), boolean(_one(approx)) if approx is not None else False)
     if i is None:
         raise NA
     return _get(table, i, col - 1)
@@ -1308,7 +1325,7 @@ def _hlookup(what, table, row, approx=True):
         raise VALUE
     if row > table.height:
         raise REF
-    i = _find_value(_one(what), table.rows[0], boolean(_one(approx)) if approx is not None else False)
+    i = _find_value(_one(what), _line_of(table, True), boolean(_one(approx)) if approx is not None else False)
     if i is None:
         raise NA
     return _get(table, row - 1, i)
@@ -1404,8 +1421,10 @@ def _xmatch(what, a, mode=0, search=1):
     return i + 1
 
 
-@func("INDEX", "range, row, [column]", "lookup", refs=True)
-def _index(a, r, c=None):
+@func("INDEX", "range, row, [column], [area]", "lookup", refs=True)
+def _index(a, r, c=None, area=1):
+    if _int(area, 1) != 1:
+        raise REF
     a, r = _table(a), int(_num(r, 0))
     if c is None:
         if a.height == 1 and a.width > 1:
@@ -1436,10 +1455,24 @@ def _offset(a, dr, dc, h=None, w=None):
     return Area(a.engine, a.sheet, r, c, r + h - 1, c + w - 1)
 
 
-@func("INDIRECT", "text", "lookup", lazy=True)
-def _indirect(eng, sheet, node):
+@func("INDIRECT", "text, [a1_style]", "lookup", lazy=True)
+def _indirect(eng, sheet, node, style=None):
     from .formula import parse
     s = text(_one(_arg(eng, sheet, node)))
+    if style is not None and not _num(_arg(eng, sheet, style), 0):
+        head, _x, ref = s.rpartition("!")
+        r0, c0 = eng.where[-1][1:]
+
+        def place(p):
+            m = re.match(r"R(?:(\d+)|\[(-?\d+)\])?C(?:(\d+)|\[(-?\d+)\])?$", p.strip(), re.I)
+            if not m:
+                raise REF
+            r = int(m.group(1)) - 1 if m.group(1) else r0 + int(m.group(2) or 0)
+            c = int(m.group(3)) - 1 if m.group(3) else c0 + int(m.group(4) or 0)
+            if r < 0 or c < 0:
+                raise REF
+            return cell_name(r, c)
+        s = (head + "!" if head else "") + ":".join(place(p) for p in ref.split(":"))
     try:
         tree = parse(s)
     except FormulaError:
@@ -1518,6 +1551,8 @@ def _cell(what, a):
     known = {"address": lambda: "$%s$%d" % (col_name(a.c1), a.r1 + 1), "row": lambda: a.r1 + 1,
              "col": lambda: a.c1 + 1, "contents": lambda: _raise(a.first()),
              "type": lambda: "b" if a.first() is None else "l" if isinstance(a.first(), str) else "v"}
+    what = {"adresse": "address", "адрес": "address", "ligne": "row", "строка": "row", "colonne": "col", "столбец": "col",
+            "contenu": "contents", "содержимое": "contents", "тип": "type"}.get(what, what)
     if what not in known:
         raise VALUE
     return known[what]()
@@ -1756,7 +1791,9 @@ def _names(table):
     return dict(p.split(" ") for p in table.replace("\n", "|").split("|"))
 
 
-TO_LOCAL = {"ru": _names(_RU), "fr": _names(_FR), "en": {}}
+from . import morefuncs  # noqa: E402  it adds to FUNCS
+
+TO_LOCAL = {"ru": _names(_RU + "\n" + morefuncs.RU), "fr": _names(_FR + "\n" + morefuncs.FR), "en": {}}
 FROM_LOCAL = {}
 for _table_ in TO_LOCAL.values():           # names of any language are understood in every one
     for _en, _local in _table_.items():

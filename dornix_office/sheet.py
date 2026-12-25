@@ -52,6 +52,7 @@ class Sheet:
         self.notes = {}
         self.charts = ()
         self.filter = None                  # ((r1, c1, r2, c2), ((column, condition), ...))
+        self.known = {}                     # (r, c): (formula, value) where we cannot calculate, from the file
         self.keep = {}                      # print settings and the like from a loaded file
         # where the user is
         self.r = self.c = 0

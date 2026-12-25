@@ -408,8 +408,10 @@ def _show_fraction(v):
 
 def _show_date(s, v):
     if s.elapsed:
-        sign, total = ("-" if v < 0 else ""), round(abs(v) * 86400)
-        t = datetime.datetime(1900, 1, 1) + datetime.timedelta(seconds=total % 86400)
+        digits = max((len(x) - x.index(".") - 1 for k, x in s.items if k == "date" and "." in x), default=0)
+        exact = round(abs(v) * 86400, digits)
+        sign, total = ("-" if v < 0 else ""), int(exact)
+        t = datetime.datetime(1900, 1, 1) + datetime.timedelta(seconds=total % 86400, microseconds=round((exact - total) * 1000000))
     else:
         t = from_serial(v)
         sign = total = 0
@@ -439,6 +441,8 @@ def _show_date(s, v):
             minutes = True
         elif x[0] == "s":
             out.append(str(t.second).zfill(min(len(x.split(".")[0]), 2)))
+            if "." in x:
+                out.append("." + ("%06d" % t.microsecond)[:len(x) - x.index(".") - 1])
             minutes = False
         else:
             later = next((y for k, y in s.items[i + 1:] if k == "date"), "")

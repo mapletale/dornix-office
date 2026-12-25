@@ -17,24 +17,40 @@ from ded.i18n import N_, _, get_language
 from ded.reader import Reader
 from ded.ui import hot_match, parse_hot
 
-from . import markup, merge
+from . import formats, markup, merge, rtf
 from .base import FormatError, OfficeApp, ext_of, office_menu, readable
 from .dates import fmt_date
 from .widgets import OfficeUI
 
-DOCUMENTS = {".docx": markup.to_docx, ".odt": markup.to_odt}
+DOCUMENTS = {".docx": markup.to_docx, ".odt": markup.to_odt, ".rtf": rtf.write}
+SAVE = ((".docx", "Word"), (".odt", "LibreOffice"), (".rtf", "RTF"), (".md", "Markdown"), (".txt", N_("Text")))
 
 
 class DocBuffer(Buffer):
-    """A DOCX or ODT file that is shown and edited as Markdown."""
+    """A document of Word, LibreOffice and the like that is shown and edited as Markdown."""
 
     kind = ".docx"
     title = ""
     lost = ()               # what the file has and we cannot keep
     agreed = False          # the person knows about that
+    unlocker = None
+
+    def load(self, path, codec=None, unlock=None):
+        self.unlocker = unlock
+        super().load(path, codec, unlock)
 
     def set_data(self, data, codec=None):
-        blocks, self.title, self.lost = markup.read_document(data) if data else ([], "", ())
+        protected = self.unlocker is not None and formats.is_locked(data)
+        if protected:
+            data = self.unlocker(data)[0]
+        try:
+            blocks, self.title, self.lost = formats.read_document(data, self.kind) if data else ([], "", ())
+        except (FormatError, OSError, MemoryError):
+            raise
+        except Exception as e:      # a damaged file can break any reader in any way
+            raise FormatError(str(e) or type(e).__name__)
+        if protected:
+            self.lost = list(self.lost) + [_("the password of the file")]
         self.set_text(markup.show(blocks))
         self.encoding = self.disk_encoding = "utf-8"
         self.lossy = False
@@ -62,7 +78,7 @@ class Writer(Ded):
     closed = False
 
     # the parts that do not know about texts are the same in all programs
-    for _n in ("cmd_home", "leave", "cmd_next_app", "cmd_exit_office", "export", "cmd_about"):
+    for _n in ("cmd_home", "leave", "cmd_next_app", "cmd_exit_office", "export", "cmd_about", "_unlock"):
         locals()[_n] = OfficeApp.__dict__[_n]
     del _n
 
@@ -151,13 +167,13 @@ class Writer(Ded):
 
     # ================================================================ files
     def open_path(self, path, codec=None, quiet=False, log=True, locks=(), restore=False):
-        from .shell import FILES
         path = os.path.abspath(os.path.expanduser(path))
         ext = ext_of(path)
-        if ext in FILES and log and codec is None:
+        program, document = formats.about(path)
+        if program not in (None, "writer") and log and codec is None:
             self.office.open(path, self)
             return None
-        if ext not in DOCUMENTS or os.path.isdir(path):
+        if not document or codec is not None or os.path.isdir(path):
             return super().open_path(path, codec, quiet, log, locks, restore)
         for d in self.docs:
             if d.buf.path and os.path.abspath(d.buf.path) == path:
@@ -196,6 +212,9 @@ class Writer(Ded):
             return super().save_doc(doc, path, unprotect)
         old = buf.__class__, getattr(buf, "kind", None)
         ext = ext_of(target)
+        if ext not in DOCUMENTS and (ext in formats.DOCUMENTS + formats.OFFICE_DOCUMENTS or isinstance(buf, DocBuffer) and target == buf.path):
+            self.ui.message(_("Save"), _("Files of this type can only be opened, not saved.\nChoose another name."))
+            return self.save_as(doc)
         if isinstance(buf, DocBuffer) and buf.lost and not buf.agreed and ext in DOCUMENTS and target == buf.path:
             if not self.ui.confirm(_("Save"), _("\"%s\" has parts that Dornix Office does not know:\n%s\n"
                                                 "They will be lost. Save anyway?") % (buf.name, ", ".join(buf.lost)),
@@ -214,11 +233,21 @@ class Writer(Ded):
             doc.lang = lang
         return ok
 
+    def save_as(self, doc=None):
+        doc = doc or self.doc
+        buf = doc.buf
+        if not isinstance(buf, DocBuffer) or buf.kind in DOCUMENTS:
+            return super().save_as(doc)
+        name = os.path.splitext(buf.name)[0] + ".docx"
+        path = self.ask_path(_("Save as") + " (%s)" % ", ".join(e for e, _n in SAVE), name, SAVE, buf.path)
+        return self.save_doc(doc, path) if path else self._not_saved(buf)
+
     def reload_doc(self, d):
         b = d.buf
         if not isinstance(b, DocBuffer):
             return super().reload_doc(d)
         tmp = DocBuffer()
+        tmp.kind = b.kind
         try:
             tmp.load(b.path, None, lambda data: self._unlock(data, b.name, [b.lock]))
         except crypt.CryptError as e:
@@ -264,7 +293,7 @@ class Writer(Ded):
                 return self.office.to_pdf(markup.to_docx(blocks, title), ".docx")
             return DOCUMENTS[ext](blocks, title)
         self.export(_("Export with headings and tables"),
-                    ((".docx", "Word"), (".odt", "LibreOffice"), (".html", "HTML"), (".pdf", "PDF")), make)
+                    ((".docx", "Word"), (".odt", "LibreOffice"), (".rtf", "RTF"), (".html", "HTML"), (".pdf", "PDF")), make)
 
     ask_path = OfficeApp.ask_path
 
