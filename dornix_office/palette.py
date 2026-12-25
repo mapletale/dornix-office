@@ -69,3 +69,44 @@ class OfficePalette(Palette):
             self._pairs[fg, bg] = n
             self._next += 1
         return attr | curses.color_pair(n)
+
+    def rgb(self, fg, bg, attr=0):
+        """An attribute for two colors, each as "RRGGBB"."""
+        if not curses.has_colors():
+            return self["text"] | attr
+        key = "rgb", fg, bg
+        if key not in self._mixed:
+            a, b, bold = near(fg), near(bg), 0
+            if curses.COLORS < 256:
+                a, bright = to8(a, False)
+                b = to8(b, True)[0]
+                bold = curses.A_BOLD if bright else 0
+                if a == b:
+                    a = 0 if b in (2, 3, 6, 7) else 7
+            n = self._pairs.get((a, b))
+            if n is None:
+                if self._next >= min(curses.COLOR_PAIRS, 32000):
+                    return self["text"] | attr
+                n = self._next
+                try:
+                    curses.init_pair(n, a, b)
+                except curses.error:
+                    return self["text"] | attr
+                self._pairs[a, b] = n
+                self._next += 1
+            self._mixed[key] = bold | curses.color_pair(n)
+        return self._mixed[key] | attr
+
+
+def near(color):
+    """The closest of the 256 colors of a terminal to "RRGGBB"."""
+    r, g, b = (int(color[i:i + 2], 16) for i in (0, 2, 4))
+    steps = 0, 95, 135, 175, 215, 255
+    cube = [min(range(6), key=lambda i: abs(steps[i] - v)) for v in (r, g, b)]
+    gray = max(0, min(23, round(((r + g + b) / 3 - 8) / 10)))
+
+    def far(x, y, z):
+        return (x - r) ** 2 + (y - g) ** 2 + (z - b) ** 2
+    if far(*[8 + 10 * gray] * 3) < far(*(steps[i] for i in cube)):
+        return 232 + gray
+    return 16 + 36 * cube[0] + 6 * cube[1] + cube[2]

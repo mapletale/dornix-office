@@ -320,7 +320,7 @@ def _text_paras(blocks, links, size):
         kind = b[0]
         if kind == "li":
             d = min(b[1], 7)
-            step = size * 14
+            step = size * 150
             bullet = '<a:buFont typeface="Arial"/><a:buChar char="%s"/>' % "•–▪"[d % 3] if b[2] is None else \
                 '<a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod"%s/>' % (' startAt="%d"' % b[2] if b[2] > 1 else "")
             small = max(1200, size - 200 * d)
@@ -329,7 +329,7 @@ def _text_paras(blocks, links, size):
             out.append(_para(b[2], links, '<a:pPr marL="0" indent="0"><a:buNone/></a:pPr>', size + 200, "accent1", True))
         elif kind == "q":
             out.append(_para([(t, m if "i" in m else m + "i", k) for t, m, k in b[1]], links,
-                             '<a:pPr marL="%d" indent="0"><a:buNone/></a:pPr>' % (size * 14), size))
+                             '<a:pPr marL="%d" indent="0"><a:buNone/></a:pPr>' % (size * 150), size))
         elif kind == "p":
             algn = {"c": ' algn="ctr"', "r": ' algn="r"'}.get(b[1], "")
             out.append(_para(b[2], links, '<a:pPr marL="0" indent="0"%s><a:buNone/></a:pPr>' % algn, size))
@@ -381,7 +381,7 @@ def _table(n, block, x, y, w, h, links):
     for i, r in enumerate(rows):
         out.append('<a:tr h="%d">' % rh)
         for k, cell in enumerate(r):
-            pr = '<a:pPr%s/>' % {"c": ' algn="ctr"', "r": ' algn="r"'}.get(align[k], "")
+            pr = '<a:pPr marL="0" indent="0"%s><a:buNone/></a:pPr>' % {"c": ' algn="ctr"', "r": ' algn="r"'}.get(align[k], "")
             fill = '<a:solidFill><a:schemeClr val="accent1"/></a:solidFill>' if i == 0 else "<a:noFill/>"
             out.append('<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>%s</a:txBody><a:tcPr anchor="ctr">%s%s</a:tcPr></a:tc>' % (
                 _para(cell, links, pr, size, "bg1" if i == 0 else "tx1", i == 0), line, fill))
@@ -511,7 +511,8 @@ def _master():
             '<p:spTree>%s%s%s</p:spTree></p:cSld>%s<p:sldLayoutIdLst>%s</p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr algn="l"><a:buNone/>'
             '<a:defRPr sz="3600" b="1"><a:solidFill><a:schemeClr val="tx2"/></a:solidFill><a:latin typeface="+mj-lt"/></a:defRPr></a:lvl1pPr></p:titleStyle>'
             '<p:bodyStyle>%s</p:bodyStyle><p:otherStyle>%s</p:otherStyle></p:txStyles></p:sldMaster>'
-            % (_NS, _TREE, title, body, _MAP, "".join('<p:sldLayoutId id="%d" r:id="rId%d"/>' % (2147483649 + i, i + 1) for i in range(3)), levels, levels))
+            % (_NS, _TREE, title, body, _MAP, "".join('<p:sldLayoutId id="%d" r:id="rId%d"/>' % (2147483649 + i, i + 1) for i in range(3)), levels,
+               re.sub(r'<a:buFont.*?/><a:buChar.*?/>', "<a:buNone/>", re.sub(r'marL="\d+" indent="-\d+"', 'marL="0" indent="0"', levels))))
 
 
 def _layout(kind, name):

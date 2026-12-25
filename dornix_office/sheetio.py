@@ -554,6 +554,19 @@ def _delimiter(text):
     return best
 
 
+def read_csv(data):
+    """A table of texts: [[text]]."""
+    text = encodings.decode(data)[0].lstrip("\ufeff")
+    limit = csv.field_size_limit()
+    try:
+        csv.field_size_limit(1 << 30)
+        return [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=_delimiter(text[:100000]))]
+    except csv.Error as e:
+        raise FormatError(str(e))
+    finally:
+        csv.field_size_limit(limit)
+
+
 def dump_csv(book, ext):
     s = book.sheet
     about = book.csv or {}
