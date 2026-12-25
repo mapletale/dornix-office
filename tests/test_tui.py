@@ -289,5 +289,6 @@ def test_markdown_as_slides(tmp_path):
 
 def test_keys_of_documents_do_nothing_at_home(tmp_path):
     with Term(tmp_path) as t:
-        t.keys("C-z", "C-y", "S-F2", "F2").has("DED")
-        t.keys("F11").has("Programs").lacks("Error")
+        t.keys("C-z", "C-y", "S-F2").has("Programs").lacks("Error")
+        t.keys("F2").wait_for("Untitled")
+        t.keys("F11").wait_for("Programs").lacks("Error")
