@@ -166,6 +166,7 @@ class Office:
         app = None
         if self.program:
             app = self.app(self.program)
+        chosen = app                    # without a program every file goes to its own one
         line = None
         for f in self.files:
             if f[:1] == "+" and f[1:].isdigit():
@@ -174,7 +175,7 @@ class Office:
             base, _colon, num = f.rpartition(":")
             if num.isdigit() and not os.path.exists(f) and os.path.exists(base):
                 f, line = base, int(num)
-            app = self.open(f, app) or app
+            app = self.open(f, chosen) or app
         if line and app is not None and app.NAME == "writer" and app.docs:
             app.doc.goto_line(line)
         if self.program and not self.files:

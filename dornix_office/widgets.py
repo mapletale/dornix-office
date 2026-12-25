@@ -505,6 +505,8 @@ class _Form:
             "date": _("F4 - calendar   Enter - OK   Esc - cancel"),
             "text": _("F2 - OK   Tab - next field   Esc - cancel"),
         }.get(t, _("Enter - OK   Esc - cancel   Tab - next field"))
+        while len(hint) > w - 6 and "   " in hint:
+            hint = hint.rsplit("   ", 1)[0]     # whole hints only
         ui.put(y + h - 2, x + 3, hint, pal["dialog_hot"], w - 6)
         self.box = (y, x, h, w, lw)
         ui.refresh(cursor)

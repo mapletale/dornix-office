@@ -268,6 +268,9 @@ class Writer(Ded):
 
     ask_path = OfficeApp.ask_path
 
+    def _called(self):
+        return self.doc.buf.path, ""
+
     def _folder(self):
         p = self.doc.buf.path
         return os.path.dirname(os.path.abspath(p)) if p else os.getcwd()

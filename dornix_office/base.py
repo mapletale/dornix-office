@@ -761,8 +761,10 @@ class OfficeApp:
         """make(extension) returns the bytes of the new file."""
         if not self._may_leave(title):
             return
-        name = os.path.splitext(self.doc.name)[0] + formats[0][0] if self.doc.path else self.doc.title or ""
-        if self.doc.path and name == os.path.basename(self.doc.path):
+        old, name = self._called()
+        if old:
+            name = os.path.splitext(os.path.basename(old))[0] + formats[0][0]
+        if old and name == os.path.basename(old):
             name = os.path.splitext(name)[0] + "-export" + formats[0][0]
         path = self.ask_path(title, name, formats)
         if not path:
@@ -778,6 +780,10 @@ class OfficeApp:
             self.ui.message(title, str(e), error=True)
             return
         self.message(_("Exported: %s") % path)
+
+    def _called(self):
+        """(path, title of a document without one)"""
+        return self.doc.path, self.doc.title or ""
 
     def print_text(self, text):
         from ded import export

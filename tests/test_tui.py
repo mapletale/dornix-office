@@ -131,6 +131,26 @@ def test_letters_from_a_table(tmp_path):
         t.keys("Enter").wait_for("Dear Ann from Paris!").has("Dear Bob from Rome!", "\\newpage")
 
 
+def test_every_file_opens_in_its_program(tmp_path):
+    d = Cards()
+    (tmp_path / "a.dxdb").write_bytes(d.dump(".dxdb"))
+    (tmp_path / "b.csv").write_text("Name,City\nAnn,Paris\n")
+    with Term(tmp_path, "a.dxdb", "b.csv") as t:
+        t.wait_for("Paris").has("Sheets", "Sheet1").lacks("Database")
+    with Term(tmp_path, "base", "b.csv") as t:
+        t.wait_for("Paris").has("Database")
+
+
+def test_export_from_the_editor(tmp_path):
+    (tmp_path / "l.md").write_text("# Head\n\ntext\n")
+    with Term(tmp_path, "l.md") as t:
+        t.keys("F10").settle(0.3)
+        menu = t.text()
+        at = next(i for i, l in enumerate(x for x in menu.split("\n")[2:] if "├" not in x) if "Export with headings" in l)
+        t.keys(*["Down"] * at, "Enter").wait_for("l.docx").keys("Enter").wait_for("Exported:")
+    assert (tmp_path / "l.docx").read_bytes()[:2] == b"PK"
+
+
 @pytest.mark.parametrize("program, keys, seen", [
     ("sheets", ("7", "7", "7", "Enter"), "777"), ("base", ("Enter", "Ins", *"Kept", "Enter"), "Kept"), ("slides", (*"Kept", "Enter"), "Kept")])
 def test_work_survives_a_crash(tmp_path, program, keys, seen):
