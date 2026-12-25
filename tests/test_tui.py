@@ -158,7 +158,7 @@ def test_work_survives_a_crash(tmp_path, program, keys, seen):
         t.keys(*keys)
         folder = tmp_path / "state" / "dornix-office" / "autosave"
         end = time.time() + 25
-        while time.time() < end and not (folder.is_dir() and any(folder.iterdir())):
+        while time.time() < end and not list(folder.glob("*.txt")):
             t.pump(0.3)
         t.kill()
     with Term(tmp_path) as t:
