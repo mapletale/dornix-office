@@ -1,3 +1,8 @@
 """Dornix Office: a complete office suite for the terminal, built on Dornix Editor (ded)."""
 
-__version__ = "0.1.0"
+import warnings
+
+__version__ = "0.2.0"
+
+# cryptography says on every start that Python 3.8 is old; a program on a terminal has no place for that
+warnings.filterwarnings("ignore", message="Python 3.8 is no longer supported")
