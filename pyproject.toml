@@ -9,7 +9,7 @@ description = "Dornix Office: text, spreadsheet, database, slides, calendar and 
 readme = "README.md"
 requires-python = ">=3.8"
 authors = [{ name = "mapletale" }]
-keywords = ["office", "spreadsheet", "presentation", "database", "calendar", "terminal", "curses", "tui"]
+keywords = ["office", "spreadsheet", "presentation", "xls", "doc", "database", "calendar", "terminal", "curses", "tui"]
 classifiers = [
     "Environment :: Console :: Curses",
     # Named here because Python 3.8 has no setuptools that knows license = "MIT", see dornix-editor
@@ -28,6 +28,12 @@ dependencies = [
     # so a new line of versions has to be tried first.
     "dornix-editor>=0.8.4,<0.9",
     "openpyxl>=3.1",
+    # files of older versions of Office: tables, the container of all of them, passwords
+    "xlrd>=2.0.1",
+    "olefile>=0.46",
+    "msoffcrypto-tool>=5.4",
+    # texts of PDF files
+    "pypdf>=4.0",
 ]
 
 [project.urls]

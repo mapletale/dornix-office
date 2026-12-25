@@ -37,16 +37,16 @@ dornix sales.xlsx -c sales.csv # convert without opening a window
 All of ded: blocks, box drawing, spell checking, macros, bookmarks, encodings, encrypted files,
 a book reader, comparison of files. The office adds:
 
-- Word and LibreOffice documents (DOCX, ODT) open as Markdown and are saved back with headings, bold, lists and tables
-- export with formatting to DOCX, ODT, HTML and PDF
+- Word and LibreOffice documents (DOCX, DOC, ODT, RTF) and PDF open as Markdown and are saved with headings, bold, lists and tables
+- export with formatting to DOCX, ODT, RTF, HTML and PDF
 - mail merge: `{{Name}}` is filled in from the contacts, a database or a table
 
 ![Text](docs/text.png)
 
 ### Sheets
 
-- XLSX, ODS, CSV and TSV
-- more than 200 functions, named in English, Russian or French, with completion and hints
+- XLSX, XLS, XLSB, ODS, CSV and other formats
+- more than 400 functions, named in English, Russian or French, with completion and hints
 - several sheets, frozen panes, number formats, notes, named ranges, merged cells
 - sorting, filters, pivot tables, goal seek, statistics of a block
 - column, bar, line, area and pie charts, drawn in the terminal and saved into XLSX
@@ -85,17 +85,28 @@ the book reader of ded are on the home screen.
 
 ## Files
 
-| Program  | Opens and saves             | Also                                   |
-|----------|-----------------------------|----------------------------------------|
-| Text     | TXT, MD, DOCX, ODT, any text | export to HTML, RTF, PDF; reads FB2, EPUB |
-| Sheets   | XLSX, ODS, CSV, TSV         | export to HTML, PDF                    |
-| Database | DXDB (JSON inside)          | opens CSV, XLSX, ODS, DBF; export to XLSX, CSV, ODS, HTML |
-| Slides   | PPTX, MD                    | reads ODP; export to HTML, PDF         |
-| Calendar | ICS                         | export to CSV, HTML                    |
-| Contacts | VCF                         | import of CSV, export to CSV, HTML     |
+| Program  | Opens and saves               | Also opens                                                | Export         |
+|----------|-------------------------------|-----------------------------------------------------------|----------------|
+| Text     | DOCX, ODT, RTF, TXT, MD, any text | DOC, DOT, DOCM, DOTX, PDF, WRI, OTT, FODT, SXW, MHT, XML of Word 2003, FB2, EPUB | HTML, PDF, RTF |
+| Sheets   | XLSX, ODS, CSV, TSV           | XLS, XLT, XLSM, XLTX, XLSB, OTS, FODS, SXC, SLK, DIF, HTML, XML of Excel 2003 | HTML, PDF |
+| Slides   | PPTX, MD                      | PPT, PPS, POT, PPTM, PPSX, POTX, ODP, OTP, FODP, SXI      | HTML, PDF      |
+| Database | DXDB (JSON inside)            | DBF and everything that Sheets open                       | XLSX, CSV, ODS, HTML |
+| Calendar | ICS                           |                                                           | CSV, HTML      |
+| Contacts | VCF                           | CSV                                                       | CSV, HTML      |
 
-PDF needs LibreOffice installed on the computer. Everything else works without it. The old DOC, XLS and PPT
-are not opened: save them as DOCX, XLSX or PPTX first.
+- Old files are read by the office itself: Word from version 2 on, Excel from version 3 on, PowerPoint from 97 on.
+- What a file is, is decided by its content: a web page or a CSV named `report.xls` opens too.
+- Files with a password of Word, Excel, PowerPoint or LibreOffice open after the password is typed.
+- A file of the middle column is saved under a new name, as DOCX, XLSX or PPTX. The original stays as it was.
+- Formulas in XLS, XLSB and XLSX stay formulas. Where one cannot be calculated here, the answer kept in the file is shown.
+- Before anything of a file is lost by saving (macros, pictures in a text, pivot tables), the office says what.
+
+Two things need LibreOffice on the computer: export to PDF, and files that only it can read: WordPerfect, MS Works
+(WPS, WKS), Lotus 1-2-3 and Quattro Pro, Pages, Numbers, Keynote, HWP, PowerPoint 4 and 95. It works in the background.
+
+The readers were tried on 1,250 files of the [Apache POI](https://poi.apache.org) test collection, many of them damaged
+on purpose. All but 33 open without LibreOffice (18 more ask for a password), and 100,000 formulas were compared with the
+answers that Excel had saved.
 
 When a complicated file is opened and saved here, what the terminal cannot show may be lost: fonts, macros,
 animation, pictures inside sheets. The office warns about it. Keep the original of such a file.

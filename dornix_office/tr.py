@@ -519,7 +519,6 @@ ROWS = [
     # ---------------------------------------------------------------- documents
     ("The file is damaged or is not a document", "Файл повреждён или это не документ", "Le fichier est endommagé ou n'est pas un document"),
     ("pictures", "картинки", "images"),
-    ("footnotes", "сноски", "notes de bas de page"),
     ("comments", "примечания", "commentaires"),
     ("marks of changes", "отметки об исправлениях", "suivi des modifications"),
     ("fonts and colors", "шрифты и цвета", "polices et couleurs"),

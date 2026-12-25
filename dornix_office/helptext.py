@@ -103,9 +103,10 @@ HELP = {
     "writer": {"en": """\
 ## Text in Dornix Office
   Everything below is ded, the Dornix Editor. The office adds:
-  DOCX and ODT       open as Markdown and are saved back with formatting
+  DOCX, ODT, RTF     open as Markdown and are saved back with formatting
+  DOC, PDF, WRI...   open the same way and are saved as DOCX
   Shift+F4           headings, bold, lists, tables, contents, new page
-  File - Export with headings and tables    DOCX, ODT, HTML, PDF
+  File - Export with headings and tables    DOCX, ODT, RTF, HTML, PDF
   Tools - Mail merge: letters from a list   {{Name}} from contacts or a table
   Alt+Q, F11 home screen      Ctrl+F6 next program
 
@@ -114,9 +115,10 @@ HELP = {
 """, "ru": """\
 ## Текст в Dornix Office
   Всё, что ниже, - это ded, Dornix Editor. Офис добавляет:
-  DOCX и ODT         открываются как Markdown и сохраняются с оформлением
+  DOCX, ODT, RTF     открываются как Markdown и сохраняются с оформлением
+  DOC, PDF, WRI...   открываются так же, а сохраняются как DOCX
   Shift+F4           заголовки, жирный, списки, таблицы, оглавление, страница
-  Файл - Экспорт с заголовками и таблицами  DOCX, ODT, HTML, PDF
+  Файл - Экспорт с заголовками и таблицами  DOCX, ODT, RTF, HTML, PDF
   Сервис - Рассылка писем по списку         {{Имя}} из контактов или таблицы
   Alt+Q, F11 главный экран    Ctrl+F6 следующая программа
 
@@ -125,9 +127,10 @@ HELP = {
 """, "fr": """\
 ## Texte dans Dornix Office
   Tout ce qui suit est ded, l'éditeur Dornix. La suite ajoute :
-  DOCX et ODT        s'ouvrent en Markdown et gardent leur mise en forme
+  DOCX, ODT, RTF     s'ouvrent en Markdown et gardent leur mise en forme
+  DOC, PDF, WRI...   s'ouvrent de même et sont enregistrés en DOCX
   Maj+F4             titres, gras, listes, tableaux, sommaire, page
-  Fichier - Exporter avec titres et tableaux   DOCX, ODT, HTML, PDF
+  Fichier - Exporter avec titres et tableaux   DOCX, ODT, RTF, HTML, PDF
   Outils - Publipostage                        {{Nom}} des contacts ou d'un tableau
   Alt+Q, F11 écran d'accueil    Ctrl+F6 programme suivant
 
@@ -221,7 +224,7 @@ HELP = {
 ## Fields
   text, long text, number, money, date, yes or no, one of a list, calculated
   A calculated field is a formula with names in brackets: [Price]*[Count]
-  File - Import      CSV, XLSX, ODS, DBF       Export: CSV, XLSX, HTML
+  File - Import      CSV, XLSX, XLS, DBF       Export: CSV, XLSX, HTML
   Letters by these records: Text - Tools - Mail merge: letters from a list
 """, "ru": """\
 ## Записи
@@ -240,7 +243,7 @@ HELP = {
 ## Поля
   текст, длинный текст, число, деньги, дата, да или нет, список, вычисляемое
   Вычисляемое поле - формула с названиями в скобках: [Цена]*[Количество]
-  Файл - Добавить    CSV, XLSX, ODS, DBF       Экспорт: CSV, XLSX, HTML
+  Файл - Добавить    CSV, XLSX, XLS, DBF       Экспорт: CSV, XLSX, HTML
   Письма по этим записям: Текст - Сервис - Рассылка писем по списку
 """, "fr": """\
 ## Fiches
@@ -259,7 +262,7 @@ HELP = {
 ## Champs
   texte, texte long, nombre, argent, date, oui ou non, liste, calculé
   Un champ calculé est une formule, noms entre crochets : [Prix]*[Quantité]
-  Fichier - Importer CSV, XLSX, ODS, DBF       Exporter : CSV, XLSX, HTML
+  Fichier - Importer CSV, XLSX, XLS, DBF       Exporter : CSV, XLSX, HTML
   Lettres d'après ces fiches : Texte - Outils - Publipostage
 """},
     "slides": {"en": """\

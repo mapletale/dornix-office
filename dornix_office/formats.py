@@ -6,6 +6,7 @@ converts, if there is one.
 """
 
 import base64
+import collections
 import functools
 import hashlib
 import io
@@ -279,7 +280,7 @@ def _mended_zip(data):
         body = data[start:start + size] if way == 0 else b""
         if way == 8:
             try:
-                body = zlib.decompressobj(-15).decompress(data[start:], MAX_SIZE)
+                body = zlib.decompressobj(-15).decompress(data[start:], 200 << 20)
             except zlib.error:
                 body = b""
         if body and not name.endswith("/"):
@@ -676,53 +677,150 @@ def read_pdf(data):
         pages = []
         for page in pdf.pages:
             try:
-                pages.append(page.extract_text() or "")
+                pages.append(_pdf_lines(page))
             except Exception:           # one page can be broken
-                pages.append("")
+                pages.append([])
         title = pdf.metadata.title if pdf.metadata else ""
     except FormatError:
         raise
     except Exception as e:
         raise FormatError(_("The file is damaged or is not a document") + "\n%s" % (str(e)[:200] or type(e).__name__))
-    if not any(p.strip() for p in pages):
+    lines = [ln for p in pages for ln in p]
+    if not lines:
         raise _final(_("There is no text in this PDF, only pictures of pages"))
+    sizes = collections.Counter()
+    for ln in lines:
+        sizes[ln.size] += len(ln.text)
+    usual = sizes.most_common(1)[0][0]
+    big = sorted({ln.size for ln in lines if ln.size >= usual * 1.12 and len(ln.text) < 200}, reverse=True)
+    levels = {size: min(i, 6) for i, size in enumerate(big, 1)}
     blocks = []
     for n, page in enumerate(pages):
         if n and blocks and blocks[-1] != ("page",):
             blocks.append(("page",))
-        blocks += _pdf_blocks(page)
+        blocks += _pdf_blocks(page, levels, usual)
     while blocks and blocks[-1] == ("page",):
         blocks.pop()
+    markup._tidy_depths(blocks)
     return blocks, str(title or "").strip(), [_("the look of the pages"), _("pictures")]
 
 
-def _pdf_blocks(page):
-    lines = [re.sub(r"[ \t\xa0]+", " ", ln).strip() for ln in page.replace("\r", "\n").split("\n")]
-    long = sorted(len(ln) for ln in lines if ln)
-    usual = long[int(len(long) * 0.8)] if long else 0
-    out, buf = [], []
+class _Line:
+    def __init__(self, spans, size, x, y):
+        self.spans, self.size, self.x, self.y = spans, size, x, y
+        self.text = "".join(t for t, _m, _k in spans)
+
+
+def _pdf_lines(page):
+    lines, spans, where = [], [], []
+
+    def end():
+        if "".join(t for t, _m, _k in spans).strip():
+            found = markup._join([(re.sub(r"[ \xa0]+", " ", t), m, k) for t, m, k in spans])
+            found[0] = (found[0][0].lstrip(),) + found[0][1:]
+            found[-1] = (found[-1][0].rstrip(),) + found[-1][1:]
+            lines.append(_Line([x for x in found if x[0]], max(w[0] for w in where), where[0][1], where[0][2]))
+        del spans[:], where[:]
+
+    def part(text, cm, tm, font, size):
+        name = str((font or {}).get("/BaseFont", ""))
+        marks = "b" * bool(re.search("bold|black|heavy", name, re.I)) + "i" * bool(re.search("italic|oblique", name, re.I))
+        scale = (abs(tm[3]) or abs(tm[1]) or 1) * (abs(cm[3]) or abs(cm[1]) or 1)
+        for i, t in enumerate(re.split(r"\r\n|\r|\n", text)):
+            if i:
+                end()
+            if t.strip():
+                x, big = tm[4] * cm[0] + tm[5] * cm[2] + cm[4], size * scale
+                if where and x - where[-1][3] > 2.5 * big:          # a column of a table
+                    spans.append(("\t", "", None))
+                where.append((round(big, 1), x, tm[4] * cm[1] + tm[5] * cm[3] + cm[5], x + len(t.strip()) * big * 0.55))
+            if t:
+                spans.append((_BAD_PDF.sub("", t), marks, None))
+    page.extract_text(visitor_text=part)
+    end()
+    return lines
+
+
+_BAD_PDF = re.compile("[\0-\x08\x0b-\x1f\ud800-\udfff\ufffe\uffff]")
+_POINT = re.compile(r"([•●▪◦‣·■□○➢✓\uf0b7\uf0a7]|\d{1,3}[.)])\s+(?=\S)")
+
+
+def _pdf_blocks(lines, levels, usual):
+    long = sorted(len(ln.text) for ln in lines)
+    wide = long[int(len(long) * 0.8)] if long else 0
+    gaps = collections.Counter(round(a.y - b.y) for a, b in zip(lines, lines[1:]) if 0 < a.y - b.y < 4 * usual and len(a.text) > wide * 0.75)
+    step = gaps.most_common(1)[0][0] if gaps and gaps.most_common(1)[0][1] > 1 else usual * 1.35
+    places = []                 # where the points of lists begin, from the left
+    for ln in lines:
+        if _POINT.match(ln.text) and not any(abs(ln.x - x) < 6 for x in places):
+            places.append(ln.x)
+    places.sort()
+    out, buf, rows = [], [], []
+
+    def table():
+        """Lines with places between their words: a table if there are several."""
+        if len(rows) > 1 and len({len(r) for r in rows}) == 1:
+            head = [[(t, m.replace("b", ""), k) for t, m, k in c] for c in rows[0]]
+            out.append(("table", [head] + rows[1:], [""] * len(head)))
+        else:
+            out.extend(("p", "", [x for c in r for x in c + [("   ", "", None)]][:-1]) for r in rows)
+        del rows[:]
 
     def flush():
-        if buf:
-            m = re.match(r"([•●▪◦‣·–*-]|\d{1,3}[.)])\s+(?=\S)", buf[0])
-            text = " ".join(buf)
-            text = re.sub(r"(\w)[-\u2010] (?=[^\W\d_])", lambda k: k.group(1) if k.group(1).isalpha() else k.group(0), text) if len(buf) > 1 else text
-            if m:
-                mark = m.group(1)
-                out.append(("li", 0, int(mark[:-1]) if mark[0].isdigit() else None, [(text[m.end():], "", None)]))
-            else:
-                out.append(("p", "", [(text, "", None)]))
-            del buf[:]
+        if not buf:
+            return
+        if rows:
+            table()
+        spans = []
+        for ln in buf:
+            if spans:
+                t, m, k = spans[-1]
+                if re.search(r"[^\W\d_][-\u2010\u00ad]$", t) and ln.text[:1].islower():
+                    spans[-1] = (t[:-1], m, k)          # a word was divided
+                else:
+                    spans[-1] = (t + " ", m, k)
+            spans += [(t.replace("\t", " "), m, k) for t, m, k in ln.spans]
+        level = levels.get(buf[0].size)
+        m = _POINT.match("".join(t for t, _m, _k in spans))
+        if m and not level:
+            left = m.end()
+            while left:
+                t, marks, k = spans.pop(0)
+                if len(t) > left:
+                    spans.insert(0, (t[left:], marks, k))
+                left = max(0, left - len(t))
+            mark = m.group(1)
+            depth = min(range(len(places)), key=lambda i: abs(places[i] - buf[0].x)) if places else 0
+            out.append(("li", min(depth, 5), int(mark[:-1]) if mark[0].isdigit() else None, markup._join(spans)))
+        elif level:
+            out.append(("h", level, markup._join([(t, m.replace("b", ""), k) for t, m, k in spans])))
+        else:
+            out.append(("p", "", markup._join(spans)))
+        del buf[:]
     for ln in lines:
-        if not ln:
+        if "\t" in ln.text and not _POINT.match(ln.text):
             flush()
+            cells = [[]]
+            for t, m, k in ln.spans:
+                for i, piece in enumerate(t.split("\t")):
+                    if i:
+                        cells.append([])
+                    if piece.strip():
+                        cells[-1].append((piece.strip() if len(piece.strip()) > 1 else piece, m, k))
+            if rows and len(rows[-1]) != len(cells):
+                table()
+            rows.append(cells)
             continue
-        if re.match(r"([•●▪◦‣]|\d{1,3}[.)])\s+\S", ln):
-            flush()
+        if buf:
+            last = buf[-1]
+            gap = last.y - ln.y
+            if ln.size != last.size and (ln.size in levels or last.size in levels) or _POINT.match(ln.text) or gap > step * 1.3 or \
+                    gap < 0 or abs(ln.x - last.x) > 60 or len(last.text) < wide * 0.6 and last.size not in levels:
+                flush()
         buf.append(ln)
-        if len(ln) < usual * 0.75:          # a short line is the last one of a paragraph
-            flush()
     flush()
+    if rows:
+        table()
     return out
 
 

@@ -191,6 +191,12 @@ class _Section:
         kinds = {t for t, _s in self.items}
         if kinds & {"date", "elapsed", "ampm"}:
             self.kind = "date"
+            for i in range(len(self.items) - 1, 0, -1):         # [s].000 has parts of a second
+                if self.items[i] == ("num", ".") and self.items[i - 1][0] == "elapsed" and self.items[i - 1][1][0] == "s":
+                    n = i + 1
+                    while n < len(self.items) and self.items[n] == ("num", "0"):
+                        n += 1
+                    self.items[i - 1:n] = [("elapsed", self.items[i - 1][1] + "." + "0" * (n - i - 1))]
         elif "general" in kinds:
             self.kind = "general"
         elif any(t == "num" and s in "0#?" for t, s in self.items):
@@ -408,7 +414,7 @@ def _show_fraction(v):
 
 def _show_date(s, v):
     if s.elapsed:
-        digits = max((len(x) - x.index(".") - 1 for k, x in s.items if k == "date" and "." in x), default=0)
+        digits = max((len(x) - x.index(".") - 1 for k, x in s.items if k in ("date", "elapsed") and "." in x), default=0)
         exact = round(abs(v) * 86400, digits)
         sign, total = ("-" if v < 0 else ""), int(exact)
         t = datetime.datetime(1900, 1, 1) + datetime.timedelta(seconds=total % 86400, microseconds=round((exact - total) * 1000000))
@@ -420,7 +426,9 @@ def _show_date(s, v):
     for i, (kind, x) in enumerate(s.items):
         if kind == "elapsed":
             n = {"h": total // 3600, "m": total // 60, "s": total}[x[0]]
-            out.append(str(n).zfill(len(x)))
+            out.append(str(n).zfill(len(x.split(".")[0])))
+            if "." in x:
+                out.append("." + ("%06d" % t.microsecond)[:len(x) - x.index(".") - 1])
             minutes = x[0] == "h"
         elif kind == "ampm":
             out.append("AM" if t.hour < 12 else "PM")
@@ -446,7 +454,7 @@ def _show_date(s, v):
             minutes = False
         else:
             later = next((y for k, y in s.items[i + 1:] if k == "date"), "")
-            if len(x) <= 2 and (minutes or later.startswith("s")):
+            if len(x) <= 2 and (minutes or s.elapsed or later.startswith("s")):
                 out.append(str(t.minute).zfill(len(x)))
                 minutes = False
             elif len(x) <= 2:

@@ -696,7 +696,7 @@ def _read_docx(z, names):
         num = ppr.find(_w("numPr")) if ppr is not None else None
         styles[s.get(_w("styleId"))] = ((name.get(_w("val")) if name is not None else "").lower(),
                                         based.get(_w("val")) if based is not None else None,
-                                        int(lvl.get(_w("val"), 9)) + 1 if lvl is not None else 0, num, s.find(_w("rPr")))
+                                        int(lvl.get(_w("val"), 9)) + 1 if lvl is not None else 0, num, s.find(_w("rPr")), ppr)
     links = {}
     rels = read_xml(z, "word/_rels/document.xml.rels")
     for r in rels if rels is not None else ():
@@ -726,13 +726,27 @@ def _read_docx(z, names):
         sid = ps.get(_w("val")) if ps is not None else None
         level, name, num, seen = 0, "", None, 0
         while sid in styles and seen < 12:
-            n, based, lvl, numpr, _rpr = styles[sid]
+            n, based, lvl, numpr, _rpr, _ppr = styles[sid]
             name = name or n
             m = re.match(r"heading (\d)$", n)
             level = level or lvl or (int(m.group(1)) if m else 1 if n == "title" else 0)
             num = num if num is not None else numpr
             sid, seen = based, seen + 1
         return level, name, num
+
+    def look(ppr, tag):
+        """An attribute of the paragraph: its own or that of its style."""
+        el = ppr.find(_w(tag)) if ppr is not None else None
+        ps = ppr.find(_w("pStyle")) if ppr is not None else None
+        sid, seen = ps.get(_w("val")) if ps is not None else None, 0
+        while el is None and sid in styles and seen < 12:
+            el = styles[sid][5].find(_w(tag)) if styles[sid][5] is not None else None
+            sid, seen = styles[sid][1], seen + 1
+        return el
+
+    def side(ppr):
+        jc = look(ppr, "jc")
+        return {"center": "c", "right": "r", "end": "r"}.get(jc.get(_w("val")), "") if jc is not None else ""
 
     notes, boxes = [], []           # [(part, number)] in the order of the text; texts of frames
 
@@ -840,11 +854,11 @@ def _read_docx(z, names):
                     if s and cell:
                         cell.append(("\n", "", None))
                     cell += s
-                    jc = p.find(_w("pPr") + "/" + _w("jc"))
+                    turn = side(p.find(_w("pPr")))
                     if len(row) >= len(align):
-                        align.append({"right": "r", "end": "r", "center": "c"}.get(jc.get(_w("val")), "") if jc is not None else "")
-                    elif rows and jc is not None and len(rows) == 1:
-                        align[len(row)] = {"right": "r", "end": "r", "center": "c"}.get(jc.get(_w("val")), "")
+                        align.append(turn)
+                    elif turn and len(rows) == 1:
+                        align[len(row)] = turn
                 row.append(cell)
                 span = tc.find(_w("tcPr") + "/" + _w("gridSpan"))
                 if span is not None:
@@ -867,6 +881,9 @@ def _read_docx(z, names):
         num = own if own is not None else num
         spans = spans_of(p, bool(level))
         text = plain(spans)
+        new = look(ppr, "pageBreakBefore")
+        if new is not None and new.get(_w("val"), "1") not in ("0", "false", "off") and blocks and blocks[-1][0] != "page" and "\x0c" not in text:
+            blocks.append(("page",))
         if "\x0c" in text:
             before, _f, after = text.partition("\x0c")
             if not before.strip():
@@ -914,9 +931,8 @@ def _read_docx(z, names):
         if "quote" in name:
             blocks.append(("q", spans))
             return
-        jc = ppr.find(_w("jc")) if ppr is not None else None
         ind = ppr.find(_w("ind")) if ppr is not None else None
-        align = {"center": "c", "right": "r", "end": "r"}.get(jc.get(_w("val")), "") if jc is not None else ""
+        align = side(ppr)
         if not align and ind is not None:
             try:
                 left = int(float(ind.get(_w("left")) or ind.get(_w("start")) or 0)) // 120

@@ -295,7 +295,7 @@ def _plain_tables(formula, tables, sheet, row):
         name, r1, c1, r2, c2, head, total, columns = t
         rows, cols = set(), []
         inside = (m.group(2) or "[]")[1:-1]
-        parts = re.findall(r"\[((?:[^\[\]']|'.)*)\]", inside) if "[" in inside else [inside] if inside else []
+        parts = re.findall(r"\[((?:[^\[\]']|'.)*)\]", inside) if re.match(r"@?\[|#[^\[]*,", inside) else [inside] if inside else []
         if inside.startswith("@"):
             rows.add("#this row")
             parts = parts or [inside[1:]] if inside[1:] else []

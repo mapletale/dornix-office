@@ -224,3 +224,34 @@ def test_settings_are_shared_with_ded(tmp_path):
     with Term(tmp_path, cfg={"theme": "light", "fkey_bar": False}) as t:
         t.lacks("10Menu")
     assert json.loads((tmp_path / "cfg" / "ded" / "config.json").read_text())["theme"] == "light"
+
+
+def test_old_word_file(tmp_path):
+    from test_formats import FILES, TEXT
+
+    from dornix_office import markup
+    (tmp_path / "old.doc").write_bytes(FILES.read("text.doc"))
+    with Term(tmp_path, "old.doc") as t:
+        t.wait_for("**жирный**").keys("C-End", *" more", "F2").wait_for("only be opened, not saved").keys("Enter")
+        t.wait_for("old.docx").keys("Enter").wait_for("Saved: old.docx")
+    assert (tmp_path / "old.doc").read_bytes() == FILES.read("text.doc")
+    assert markup.show(markup.read_document((tmp_path / "old.docx").read_bytes())[0]).strip() == TEXT + " more"
+
+
+def test_password_of_excel(tmp_path):
+    from test_formats import FILES
+    (tmp_path / "a.xlsx").write_bytes(FILES.read("enc.xlsx"))
+    with Term(tmp_path, "a.xlsx") as t:
+        t.wait_for("is protected by a password").keys(*"no", "Enter").wait_for("Wrong password").keys(*"тайна1", "Enter")
+        t.wait_for("Яблоки").keys(*"5", "Enter", "F2").wait_for("the password of the file")
+
+
+def test_old_excel_and_powerpoint(tmp_path):
+    from test_formats import FILES
+    (tmp_path / "a.xls").write_bytes(FILES.read("sheet.xls"))
+    (tmp_path / "b.ppt").write_bytes(FILES.read("deck.ppt"))
+    with Term(tmp_path, "a.xls") as t:
+        t.wait_for("Яблоки").wait_for("310").keys("F2").wait_for("only be opened, not saved").keys("Enter").wait_for("a.xlsx")
+        t.keys("Enter").wait_for("Saved: a.xlsx")
+    with Term(tmp_path, "b.ppt") as t:
+        t.wait_for("Пункты").wait_for("Подзаголовок")

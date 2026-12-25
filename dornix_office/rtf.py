@@ -180,8 +180,13 @@ def read(data):
                 w = k.group(1).decode() if k else ""
                 if w not in ("shppict", "listtable", "listoverridetable", "fldinst", "cs", "ts", "pn", "shpinst", "shptxt", "listpicture", "upr", "ud"):
                     s.skip = True
+                elif w == "ud":         # the same once more, in Unicode
+                    del title[:]
             elif c in b"\\{}":
-                raw.extend(c) if not s.skip else None
+                if s.dest == "title":
+                    title.append(c.decode())
+                elif not s.skip:
+                    raw.extend(c)
             elif c == b"~":
                 flush()
                 put("\xa0")
