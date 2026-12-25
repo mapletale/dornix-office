@@ -48,6 +48,11 @@ def parse_inline(text, marks="", link=None):
             buf.append(text[i + 1])
             i += 2
             continue
+        if text.startswith("___", i):       # a place to write in by hand
+            n = len(text) - len(text[i:].lstrip("_")) - i
+            buf.append("_" * n)
+            i += n
+            continue
         if ch == "`":
             n = len(text) - len(text[i:].lstrip("`")) - i
             j = text.find("`" * n, i + n)
@@ -256,7 +261,8 @@ def _spans_text(spans, cell=False):
         if "c" in marks:
             t = "`%s`" % text if "`" not in text else "`` %s ``" % text
         else:
-            t = re.sub(r"([\\`*]|~~|(?<!\w)_|_(?!\w)|(?<=\])\()", lambda m: "\\" + m.group(0) if len(m.group(0)) == 1 else "\\~\\~", text)
+            t = re.sub(r"(_{3,}|[\\`*]|~~|(?<!\w)_|_(?!\w)|(?<=\])\()", lambda m: "\\~\\~" if m.group(0) == "~~" else
+                       ("\\" if len(m.group(0)) == 1 else "") + m.group(0), text)
             t = re.sub(r"\[(?=[^\]]*\]\()", r"\\[", t)
         lead, core, tail = re.fullmatch(r"(\s*)(.*?)(\s*)", t, re.S).groups()
         if core:
@@ -300,7 +306,7 @@ def _join(spans):
 
 def _start_safe(t):
     """A paragraph that begins like a list or a heading must stay a paragraph."""
-    return re.sub(r"^(#{1,6}\s|[-+•]\s|>|\||->|(\d{1,4})[.)]\s)",
+    return re.sub(r"^(_{3,}\s*$|#{1,6}\s|[-+•]\s|>|\||->|(\d{1,4})[.)]\s)",
                   lambda m: m.group(2) + "\\" + m.group(0)[len(m.group(2)):] if m.group(2) else "\\" + m.group(0), t)
 
 
