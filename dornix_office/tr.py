@@ -1,0 +1,1 @@
+"""Russian and French texts."""

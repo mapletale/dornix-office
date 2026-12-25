@@ -29,11 +29,14 @@ def pad(text, width, align="l"):
 class TextArea:
     """A small text editor inside a dialog or a program window."""
 
+    MOVES = ("Left", "Right", "Up", "Down", "Home", "End", "PgUp", "PgDn", "C-Home", "C-End", "C-Left", "C-Right")
+
     def __init__(self, text=""):
         self.lines = text.split("\n")
         self.r = self.c = 0
         self.top = 0
         self.width = 40
+        self.anchor = None          # the other end of the selection
         self._undo = []
         self._kind = None
 
@@ -45,11 +48,40 @@ class TextArea:
         self.lines = text.split("\n")
         self.r = min(self.r, len(self.lines) - 1)
         self.c = min(self.c, len(self.lines[self.r]))
+        self.anchor = None
         self._undo = []
 
     def end(self):
         self.r = len(self.lines) - 1
         self.c = len(self.lines[self.r])
+
+    # ---------------------------------------------------------------- selection
+    def selection(self):
+        """((line, column), (line, column)) or None"""
+        here = self.r, self.c
+        if self.anchor is None or self.anchor == here:
+            return None
+        return min(self.anchor, here), max(self.anchor, here)
+
+    def selected(self):
+        s = self.selection()
+        if not s:
+            return ""
+        (r1, c1), (r2, c2) = s
+        if r1 == r2:
+            return self.lines[r1][c1:c2]
+        return "\n".join([self.lines[r1][c1:]] + self.lines[r1 + 1:r2] + [self.lines[r2][:c2]])
+
+    def drop(self):
+        """Delete the selected text. False if nothing is selected."""
+        s = self.selection()
+        self.anchor = None
+        if not s:
+            return False
+        (r1, c1), (r2, c2) = s
+        self.lines[r1:r2 + 1] = [self.lines[r1][:c1] + self.lines[r2][c2:]]
+        self.r, self.c = r1, c1
+        return True
 
     def _note(self, kind):
         if kind != self._kind or kind == "edit":
@@ -58,6 +90,7 @@ class TextArea:
         self._kind = kind
 
     def insert(self, text):
+        self.drop()
         line = self.lines[self.r]
         parts = text.split("\n")
         head, tail = line[:self.c], line[self.c:]
@@ -101,13 +134,9 @@ class TextArea:
         self.r, self.c = r, c
         return True
 
-    def handle(self, k):
-        """Return False if the key means nothing here."""
+    def _move(self, k):
         line = self.lines[self.r]
-        if isinstance(k, tuple):
-            self._note("edit")
-            self.insert(k[1])
-        elif k == "Left":
+        if k == "Left":
             if self.c:
                 self.c -= 1
             elif self.r:
@@ -134,9 +163,29 @@ class TextArea:
             self.c = word_left(line, self.c)
         elif k == "C-Right":
             self.c = word_right(line, self.c)
-        elif k == "Enter":
+        return True
+
+    def handle(self, k):
+        """Return False if the key means nothing here."""
+        line = self.lines[self.r]
+        if isinstance(k, tuple):
+            self._note("edit")
+            self.insert(k[1])
+            return True
+        base = k.replace("S-", "", 1) if len(k) > 2 else k
+        if base in self.MOVES:
+            if base != k:
+                self.anchor = self.anchor or (self.r, self.c)
+                self._move(base)
+                return True
+            self.anchor = None
+            return self._move(k)
+        if k == "Enter":
             self._note("edit")
             self.insert("\n")
+        elif k in ("Backspace", "Del") and self.selection():
+            self._note("edit")
+            self.drop()
         elif k == "Backspace":
             self._note("del")
             if self.c:
@@ -154,6 +203,7 @@ class TextArea:
                 self.lines[self.r:self.r + 2] = [line + self.lines[self.r + 1]]
         elif k in ("C-k", "F8"):
             self._note("edit")
+            self.anchor = None
             del self.lines[self.r]
             if not self.lines:
                 self.lines = [""]
@@ -165,21 +215,33 @@ class TextArea:
                 self._note("edit")
                 self.lines[self.r], self.lines[j] = self.lines[j], line
                 self.r = j
+        elif k == "C-a":
+            self.anchor = 0, 0
+            self.end()
+        elif k in ("C-c", "C-Ins", "C-x", "S-Del"):
+            if self.selection():
+                clipboard.copy(self.selected())
+                TextArea.kept = self.selected()
+                if k in ("C-x", "S-Del"):
+                    self._note("edit")
+                    self.drop()
         elif k == "C-z":
             if self._undo:
                 self.lines, self.r, self.c = self._undo.pop()
-                self._kind = None
+                self._kind = self.anchor = None
         elif k in ("C-v", "S-Ins"):
-            text = clipboard.paste()
+            text = clipboard.paste() or self.kept
             if text:
                 self._note("edit")
                 self.insert(text)
-        elif isinstance(k, str) and len(k) == 1:
+        elif len(k) == 1:
             self._note("type")
             self.insert(k)
         else:
             return False
         return True
+
+    kept = ""       # what was copied, if the system has no clipboard
 
     def click(self, row, col):
         rows = self._rows()
@@ -188,7 +250,7 @@ class TextArea:
         c = s
         while c < e and display_width(self.lines[r][s:c + 1]) <= col:
             c += 1
-        self.r, self.c = r, c
+        self.r, self.c, self.anchor = r, c, None
 
     def draw(self, ui, y, x, h, w, attr, focused, style=None):
         """Draw; return the place of the cursor. style(line number) gives another attribute."""
@@ -200,16 +262,24 @@ class TextArea:
         elif i >= self.top + h:
             self.top = i - h + 1
         self.top = max(0, min(self.top, len(rows) - 1))
+        chosen = self.selection() if focused else None
         for n in range(h):
             a = attr
-            text = ""
-            if self.top + n < len(rows):
-                r, s, e = rows[self.top + n]
-                text = self.lines[r][s:e].replace("\t", "    ")
-                if style:
-                    a = style(r)
+            if self.top + n >= len(rows):
+                ui.fill(y + n, x, w, a)
+                continue
+            r, s, e = rows[self.top + n]
+            if style:
+                a = style(r) or attr
             ui.fill(y + n, x, w, a)
-            ui.put(y + n, x, text, a, w)
+            ui.put(y + n, x, self.lines[r][s:e].replace("\t", "    "), a, w)
+            if chosen and chosen[0][0] <= r <= chosen[1][0]:
+                a1 = max(s, chosen[0][1]) if r == chosen[0][0] else s
+                b1 = min(e, chosen[1][1]) if r == chosen[1][0] else e
+                if a1 <= b1:
+                    more = " " if r < chosen[1][0] and e == len(self.lines[r]) else ""
+                    ui.put(y + n, x + display_width(self.lines[r][s:a1].replace("\t", "    ")),
+                           self.lines[r][a1:b1].replace("\t", "    ") + more, ui.pal["sel"], w)
         if not focused:
             return None
         r, s, _e = rows[i]
@@ -342,6 +412,7 @@ class _Form:
             t = f["type"]
             if t == "edit":
                 f["_w"] = LineEdit(str(f.get("value", "") or ""), f.get("history"))
+                f["_w"].fresh = f.get("fresh", f["_w"].fresh)       # does typing replace the text?
             elif t == "date":
                 v = f.get("value")
                 f["_w"] = LineEdit(fmt_date(v) if v else "")

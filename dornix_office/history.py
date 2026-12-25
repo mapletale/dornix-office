@@ -61,7 +61,8 @@ class History:
 
     @contextmanager
     def edit(self, kind="edit"):
-        """Everything changed inside is one step for undo. If it fails, nothing is changed."""
+        """Everything changed inside is one step for undo. If it fails, nothing is changed.
+        Steps of a kind that begins with "type" follow each other as one if there is no pause."""
         outer = self._depth == 0
         if outer:
             self._cur = Group(self._next_id, kind, self.place())
@@ -77,7 +78,12 @@ class History:
             self._depth -= 1
             if outer:
                 g, self._cur = self._cur, None
-                if g.ops:
+                last = self.undo_stack[-1] if self.undo_stack else None
+                if g.ops and last and kind.startswith("type") and last.kind == kind and not self.redo_stack and \
+                        self.saved_id != last.id and time.monotonic() - last.time < 2:
+                    last.ops += g.ops
+                    last.after, last.time = self.place(), time.monotonic()
+                elif g.ops:
                     g.after = self.place()
                     self._next_id += 1
                     self.undo_stack.append(g)

@@ -507,11 +507,11 @@ class Sheets(OfficeApp):
         if k == "Esc":
             self._home()
             self.edit = None
+        elif k == "Tab" and self._fit():
+            self._complete()
         elif k in ("Enter", "S-Enter", "Tab", "S-Tab"):
             if self.finish():
                 self._after_enter(k)
-        elif k == "Tab":
-            pass
         elif k == "F4":
             e.text, e.pos = cycle_dollars(e.text, e.pos)
         elif k in ("C-Space", "M-/", "M-Right"):
@@ -553,6 +553,15 @@ class Sheets(OfficeApp):
             i -= 1
         return i, e.text[i:e.pos]
 
+    def _fit(self):
+        """Names of functions that begin with what is typed before the cursor in a formula."""
+        e = self.edit
+        word = self._word()[1].upper()
+        if not e.text.startswith("=") or not word or word[0].isdigit() or parse_cell(word) or \
+                e.text[e.pos:e.pos + 1] == "(" or e.text[:e.pos].count('"') % 2 or word.lower() in self.doc.names:
+            return []
+        return sorted(n for n in self._names() if n.startswith(word))
+
     def _names(self):
         """{name as it is shown: function}"""
         local = self.doc._names()
@@ -563,12 +572,9 @@ class Sheets(OfficeApp):
         e = self.edit
         if not e.text.startswith("="):
             return _("Enter - ready   Esc - leave it")
-        i, word = self._word()
-        names = self._names()
-        if word and not word[0].isdigit() and not (e.text[e.pos:e.pos + 1] == "("):
-            fit = sorted(n for n in names if n.startswith(word.upper()))
-            if fit and not parse_cell(word):
-                return _("Ctrl+Space: ") + "  ".join(fit[:12])
+        fit = self._fit()
+        if fit:
+            return _("Tab: ") + "  ".join(fit[:12])
         # the function whose bracket is open at the cursor
         depth, i, commas = 0, e.pos - 1, 0
         quoted = e.text[:e.pos].count('"') % 2

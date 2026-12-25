@@ -430,15 +430,29 @@ class OfficeApp:
     def cmd_menu(self):
         self.run_menu(1)
 
-    def cmd_quit(self):
-        for d in list(self.docs):
-            if not self._may_close(d, _("Exit")):
-                return
+    def begin(self):
+        """The program is started from the home screen: give it something to work on."""
+        if not self.docs and self.DOC:
+            self.new_doc()
+
+    def may_quit(self):
+        """Ask about what is not saved. False: the person has changed their mind."""
+        return all(self._may_close(d, _("Exit")) for d in list(self.docs))
+
+    def finish(self):
+        """Closed for good: recovery copies are not needed."""
         for d in self.docs:
             self._drop_copy(d)
         self.docs = []
         self.closed = True
-        self.leave(None)
+
+    def cmd_quit(self):
+        if self.may_quit():
+            self.finish()
+            self.leave(None)
+
+    def language_changed(self):
+        pass
 
     def cmd_calc(self):
         res = self.office.calculator(self)
