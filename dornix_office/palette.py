@@ -57,18 +57,36 @@ class OfficePalette(Palette):
             attr = curses.A_BOLD if bright else 0
         if fg == bg and fg >= 0:
             fg = 7 if to8(bg, True)[0] == 0 else 0
+        n = self._pair(fg, bg)
+        if n is None:
+            return self[base]
+        return attr | curses.color_pair(n)
+
+    def _pair(self, fg, bg):
+        """The number of the pair of colors, or None when there is no room for one more."""
         n = self._pairs.get((fg, bg))
         if n is None:
             if self._next >= min(curses.COLOR_PAIRS, 32000):
-                return self[base]
+                return None
             n = self._next
             try:
                 curses.init_pair(n, fg, bg)
             except curses.error:
-                return self[base]
+                return None
             self._pairs[fg, bg] = n
             self._next += 1
-        return attr | curses.color_pair(n)
+        return n
+
+    def icon(self, many, few):
+        """many: (letters, background) as "RRGGBB"; few: the same in the 16 basic colors.
+        The classic themes are made of basic colors, and so are their icons."""
+        if not curses.has_colors():
+            return self["text"] | curses.A_REVERSE
+        if curses.COLORS >= 256 and self.name in ("modern", "light"):
+            return self.rgb(*many)
+        fg, bright = to8(few[0], False)
+        n = self._pair(fg, few[1])
+        return self["list_sel"] if n is None else curses.color_pair(n) | (curses.A_BOLD if bright else 0)
 
     def rgb(self, fg, bg, attr=0):
         """An attribute for two colors, each as "RRGGBB"."""
@@ -83,17 +101,9 @@ class OfficePalette(Palette):
                 bold = curses.A_BOLD if bright else 0
                 if a == b:
                     a = 0 if b in (2, 3, 6, 7) else 7
-            n = self._pairs.get((a, b))
+            n = self._pair(a, b)
             if n is None:
-                if self._next >= min(curses.COLOR_PAIRS, 32000):
-                    return self["text"] | attr
-                n = self._next
-                try:
-                    curses.init_pair(n, a, b)
-                except curses.error:
-                    return self["text"] | attr
-                self._pairs[a, b] = n
-                self._next += 1
+                return self["text"] | attr
             self._mixed[key] = bold | curses.color_pair(n)
         return self._mixed[key] | attr
 

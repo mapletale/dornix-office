@@ -73,12 +73,13 @@ class DocBuffer(Buffer):
 
 class Writer(Ded):
     NAME = "writer"
-    TITLE = N_("Text")
+    TITLE = "Dornix Editor (DED)"
+    SHORT_TITLE = "DED"
     OPEN = ()
     closed = False
 
     # the parts that do not know about texts are the same in all programs
-    for _n in ("cmd_home", "leave", "cmd_next_app", "cmd_exit_office", "export", "cmd_about", "_unlock"):
+    for _n in ("cmd_home", "leave", "cmd_next_app", "cmd_exit_office", "export", "cmd_about", "_unlock", "draw_menubar"):
         locals()[_n] = OfficeApp.__dict__[_n]
     del _n
 

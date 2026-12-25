@@ -7,7 +7,7 @@
 
 An office suite for the terminal, in the spirit of MS Works: a text editor, a spreadsheet, a
 database, slides, a calendar and an address book behind one home screen. The programs share the
-menus, keys, themes and dialogs of [ded, the Dornix Editor](https://github.com/mapletale/dornix-editor),
+menus, keys, themes and dialogs of [Dornix Editor (DED)](https://github.com/mapletale/dornix-editor),
 which is the text editor of the suite, with everything it can do.
 
 ![Home screen](docs/home.png)
@@ -32,16 +32,16 @@ dornix sales.xlsx -c sales.csv # convert without opening a window
 
 ## Programs
 
-### Text
+### Dornix Editor (DED)
 
-All of ded: blocks, box drawing, spell checking, macros, bookmarks, encodings, encrypted files,
+All of Dornix Editor (DED): blocks, box drawing, spell checking, macros, bookmarks, encodings, encrypted files,
 a book reader, comparison of files. The office adds:
 
 - Word and LibreOffice documents (DOCX, DOC, ODT, RTF) and PDF open as Markdown and are saved with headings, bold, lists and tables
 - export with formatting to DOCX, ODT, RTF, HTML and PDF
 - mail merge: `{{Name}}` is filled in from the contacts, a database or a table
 
-![Text](docs/text.png)
+![Dornix Editor (DED)](docs/text.png)
 
 ### Sheets
 
@@ -81,7 +81,7 @@ a book reader, comparison of files. The office adds:
 ![Calendar](docs/calendar.png)
 
 There are also 19 templates (letter, CV, budget, invoice, loan, working hours and so on), and the calculator and
-the book reader of ded are on the home screen.
+the book reader of DED are on the home screen.
 
 ## Files
 
@@ -134,7 +134,7 @@ The mouse works too. The language (English, Russian, French) and the colors are 
 - any document can be encrypted with a password (the open [age](https://age-encryption.org) format)
 
 The calendar and the contacts are in `~/.local/share/dornix-office/`, the settings are in `~/.config/ded/`
-(shared with ded) and `~/.config/dornix-office/`.
+(shared with DED) and `~/.config/dornix-office/`.
 
 ## What is not here
 

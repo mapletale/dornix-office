@@ -15,9 +15,9 @@ from ded.calcpad import CalcPad, fits as calcpad_fits
 from ded.i18n import N_, _, get_language, set_language
 from ded.keys import KeyReader
 from ded.textutil import display_width
-from ded.ui import clip
+from ded.ui import _wrap, clip
 
-from . import calendars, formats, numfmt, settings
+from . import calendars, formats, icons, numfmt, settings
 from .base import FormatError, OfficeApp, draw_menubar, ext_of
 from .palette import OfficePalette
 from .recover import Copies
@@ -25,7 +25,7 @@ from .widgets import CLICK, pad
 
 # name: (module, class, title, what it is for)
 PROGRAMS = {
-    "writer": ("writer", "Writer", N_("Text"), N_("Letters, notes and documents: ded, the Dornix Editor")),
+    "writer": ("writer", "Writer", "Dornix Editor (DED)", N_("Letters, notes and documents: Word, LibreOffice, RTF, PDF, any text")),
     "sheets": ("sheets", "Sheets", N_("Sheets"), N_("Calculations, lists, charts: Excel, LibreOffice, CSV")),
     "base": ("database", "Database", N_("Database"), N_("Card files: forms, filters, reports, mail merge")),
     "slides": ("slides", "Slides", N_("Slides"), N_("Presentations: PowerPoint, Markdown, full-screen show")),
@@ -37,6 +37,14 @@ TOOLS = [
     ("calc", N_("Calculator"), N_("With a history; the answer goes to the clipboard")),
     ("read_book", N_("Book reader"), N_("FB2, EPUB, DOCX, ODT, TXT, HTML, Markdown")),
 ]
+SHORT = {               # in a tile there are 16 columns for it
+    "writer": N_("Texts, documents"), "sheets": N_("Tables, charts"), "base": N_("Cards, reports"),
+    "slides": N_("Presentations"), "calendar": N_("Plans, tasks"), "contacts": N_("Address book"),
+    "templates": N_("Ready documents"), "calc": N_("With a history"), "read_book": "FB2, EPUB",
+}
+PROGRAM_KEYS = {"writer": "F2", "sheets": "F4", "base": "F5", "slides": "F6", "calendar": "F7", "contacts": "F8",
+                "templates": "F9", "calc": "Alt+="}
+COLUMNS = 3             # of tiles on the home screen
 # files that a program opens, besides OPEN of its class: known without loading the program
 FILES = formats.FILES
 BOOKS = (".fb2", ".epub")
@@ -386,7 +394,7 @@ class Home(OfficeApp):
 
     NAME = "home"
     TITLE = "Dornix Office"
-    FKEYS = [("1", N_("Help"), "help"), ("2", N_("Text"), "p_writer"), ("3", N_("Open"), "open"),
+    FKEYS = [("1", N_("Help"), "help"), ("2", "DED", "p_writer"), ("3", N_("Open"), "open"),
              ("4", N_("Sheets"), "p_sheets"), ("5", N_("Cards"), "p_base"), ("6", N_("Slides"), "p_slides"),
              ("7", N_("Dates"), "p_calendar"), ("8", N_("People"), "p_contacts"), ("9", N_("Samples"), "templates"),
              ("10", N_("Menu"), "menu")]
@@ -402,6 +410,7 @@ class Home(OfficeApp):
         self.top = 0
         self.first = None
         self.zones = []
+        self.tiles = False
 
     def items(self):
         out = [(n, _(t), _(about)) for n, (_m, _c, t, about) in PROGRAMS.items()]
@@ -415,7 +424,7 @@ class Home(OfficeApp):
                 (_("Open &windows..."), "M-0", "window_list"), None,
                 (_("E&xit Dornix Office"), "M-x", "exit_office")]),
             (_("&Programs"), [
-                (_("&Text editor"), "F2", "p_writer"), (_("&Spreadsheet"), "F4", "p_sheets"),
+                (_("Dornix &Editor (DED)"), "F2", "p_writer"), (_("&Spreadsheet"), "F4", "p_sheets"),
                 (_("&Database"), "F5", "p_base"), (_("&Presentation"), "F6", "p_slides"),
                 (_("&Calendar"), "F7", "p_calendar"), (_("C&ontacts"), "F8", "p_contacts"), None,
                 (_("C&alculator..."), "M-=", "calc")]),
@@ -437,62 +446,109 @@ class Home(OfficeApp):
 
     # ================================================================ drawing
     def draw_body(self, y, h, W):
-        p, ui = self.pal, self.ui
         for i in range(h):
-            ui.fill(y + i, 0, W, p["text"])
+            self.ui.fill(y + i, 0, W, self.pal["text"])
         self.zones = []
-        items = self.items()
+        self.tiles = W >= 80 and h >= 19
+        if self.tiles:
+            top = self._draw_tiles(y, h, W)
+            left = max(36, W * 2 // 5)
+            self._draw_today(y + top, 0, h - top, left)
+            self._draw_recent(y + top, left, h - top, W - left)
+            return None
         wide = W >= 70
-        lw = max(26, min(38, W * 2 // 5)) if wide else W
-        big = h >= 2 * len(items) + 8 and wide
-        step = 2 if big else 1
-        lh = min(h, len(items) * step + 6)
-        self._box(y, 0, h if not wide else max(lh, h), lw, _("Programs"), self.pane == 0)
+        lw = max(33, min(38, W * 2 // 5)) if wide else W
+        self._draw_list(y, h, lw)
+        if wide:
+            th = min(max(5, len(calendars.today(self.office, time.localtime())) + 2), max(5, h // 2))
+            self._draw_today(y, lw, th, W - lw)
+            self._draw_recent(y + th, lw, h - th, W - lw)
+        return None
+
+    def _open_mark(self, name):
+        """How many documents the program has open, * - not saved."""
+        app = self.office.apps.get(name)
+        if app is None or not app.docs:
+            return ""
+        return "●" + (str(len(app.docs)) if len(app.docs) > 1 else "") + (
+            "*" if any(d.buf.modified for d in app.docs) else "")
+
+    def _draw_tiles(self, y, h, W):
+        """The programs with big icons, three in a row. Return the height."""
+        p, ui = self.pal, self.ui
+        items = self.items()
+        air = 1 if h >= 30 else 0       # empty lines around a tile, if there is room
+        step = 4 + air
+        height = 3 * step + 2 + air
+        self._box(y, 0, height, W, _("Programs"), self.pane == 0)
+        more = (W - 80) // 3            # the first column has the longest name
+        for i, (name, title, _about) in enumerate(items):
+            col = i % COLUMNS
+            x = 1 + (0 if col == 0 else 28 + more + (col - 1) * (25 + more))
+            w = 27 + more if col == 0 else 24 + more
+            yy = y + 1 + air + i // COLUMNS * step
+            on = i == self.sel[0] and self.pane == 0
+            a = p["list_sel"] if on else p["text"]
+            for k in range(3):
+                ui.fill(yy + k, x, w, a)
+                self.zones.append((yy + k, x, x + w, 0, i))
+            icons.draw(ui, yy, x, name)
+            tx, tw = x + icons.WIDTH + 1, w - icons.WIDTH - 1
+            ui.put(yy, tx, title, a if on else p["syn_tag"], tw)
+            ui.put(yy + 1, tx, _(SHORT[name]), a if on else p["special"], tw)
+            key = PROGRAM_KEYS.get(name)
+            n = ui.put(yy + 2, tx, "%d" % (i + 1) + (" · " + key if key else ""), a if on else p["linenum"], tw)
+            ui.put(yy + 2, tx + n + 2, self._open_mark(name), a if on else p.mix("green", None, "text"), tw - n - 2)
+        about = items[self.sel[0]][2] if self.pane == 0 else _("Enter - open   Del - remove from the list")
+        ui.put(y + height - 2, 2, clip(about, W - 4)[0], p["special"])
+        return height
+
+    def _draw_list(self, y, h, lw):
+        """The programs one under another: for a small window."""
+        p, ui = self.pal, self.ui
+        items = self.items()
+        self._box(y, 0, h, lw, _("Programs"), self.pane == 0)
+        first = max(0, min(self.sel[0] - (h - 3), len(items) - (h - 2)))     # the chosen one is always seen
         yy = y + 1
         for i, (name, title, _about) in enumerate(items):
-            if i == len(PROGRAMS) and yy + 1 < y + h - 1:
-                ui.put(yy + (step == 1) - 1 + (step > 1), 1, "─" * (lw - 2), p["eof"])
-                yy += 1
+            if i < first:
+                continue
             if yy >= y + h - 1:
                 break
             on = i == self.sel[0] and self.pane == 0
             a = p["list_sel"] if on else p["text"]
             ui.fill(yy, 1, lw - 2, a)
-            ui.put(yy, 2, "%d" % (i + 1), a if on else p["linenum_cur"])
-            ui.put(yy, 5, title, a, lw - 12)
-            app = self.office.apps.get(name)
-            if app is not None and app.docs:
-                mark = "●" + (str(len(app.docs)) if len(app.docs) > 1 else "") + (
-                    "*" if any(d.buf.modified for d in app.docs) else "")
-                ui.put(yy, lw - 2 - display_width(mark), mark, a if on else p.mix("green", None, "text"))
+            ui.put(yy, 2, "%d" % (i + 1), a if on else p["linenum"])
+            icons.draw_small(ui, yy, 4, name)
+            ui.put(yy, 9, title, a, lw - 11)
+            mark = self._open_mark(name)
+            ui.put(yy, lw - 2 - display_width(mark), mark, a if on else p.mix("green", None, "text"))
             self.zones.append((yy, 1, lw - 1, 0, i))
-            yy += step
-        about = items[self.sel[0]][2] if self.pane == 0 else ""
-        from ded.ui import _wrap
-        rows = _wrap(about, lw - 6)
-        room = y + h - 1 - yy
-        for i, line in enumerate(rows[-room:] if room > 0 else []):
-            ui.put(y + h - 1 - min(len(rows), room) + i, 3, line, p["special"])
-        if not wide:
-            return None
-        # today
-        x, rw = lw, W - lw
-        lines = calendars.today(self.office, time.localtime())
-        th = min(max(5, len(lines) + 2), max(5, h // 2))
+            yy += 1
+        rows = _wrap(items[self.sel[0]][2] if self.pane == 0 else "", lw - 6)
+        if len(rows) < y + h - 1 - yy:
+            for i, line in enumerate(rows):
+                ui.put(y + h - 1 - len(rows) + i, 3, line, p["special"])
+
+    def _draw_today(self, y, x, h, w):
+        p, ui = self.pal, self.ui
         now = time.localtime()
-        self._box(y, x, th, rw, "%s, %s" % (_("Today"), calendars.long_date(now)), False)
-        for i in range(th - 2):
-            if i < len(lines):
-                text, color = lines[i]
-                if i == th - 3 and len(lines) > th - 2:
-                    text, color = _("and %d more...") % (len(lines) - i), "gray"
-                ui.put(y + 1 + i, x + 2, clip(text, rw - 4)[0], p.mix(color, None, "text"))
-                self.zones.append((y + 1 + i, x + 1, x + rw - 1, 2, 0))
-        # recent files
-        ry, rh = y + th, h - th
+        lines = calendars.today(self.office, now)
+        self._box(y, x, h, w, "%s, %s" % (_("Today"), calendars.long_date(now)), False)
+        folded = [(row, color) for text, color in lines for row in _wrap(text, w - 4)]
+        lines = folded if len(folded) <= h - 2 else lines
+        for i in range(min(h - 2, len(lines))):
+            text, color = lines[i]
+            if i == h - 3 and len(lines) > h - 2:
+                text, color = _("and %d more...") % (len(lines) - i), "gray"
+            ui.put(y + 1 + i, x + 2, clip(text, w - 4)[0], p.mix(color, None, "text"))
+            self.zones.append((y + 1 + i, x + 1, x + w - 1, 2, 0))
+
+    def _draw_recent(self, y, x, h, w):
+        p, ui = self.pal, self.ui
         recent = self.office.state.recent
-        self._box(ry, x, rh, rw, _("Recent files"), self.pane == 1)
-        n = rh - 2
+        self._box(y, x, h, w, _("Recent files"), self.pane == 1)
+        n = h - 2
         self.sel[1] = max(0, min(self.sel[1], len(recent) - 1))
         self.top = max(0, min(self.top, len(recent) - n))
         if self.sel[1] < self.top:
@@ -501,21 +557,27 @@ class Home(OfficeApp):
             self.top = self.sel[1] - n + 1
         if not recent:
             for i, line in enumerate(_wrap(_("Files that you open or save will be listed here. "
-                                             "F9 - ready templates, F3 - open a file."), rw - 6)[:n]):
-                ui.put(ry + 1 + i, x + 3, line, p["special"])
-        nw = min(max([display_width(os.path.basename(f)) for f in recent] or [0]), (rw - 6) * 3 // 5)
+                                             "F9 - ready templates, F3 - open a file."), w - 6)[:n]):
+                ui.put(y + 1 + i, x + 3, line, p["special"])
+        nw = min(max([display_width(os.path.basename(f)) for f in recent] or [0]), (w - 10) * 3 // 5)
         for i in range(n):
             j = self.top + i
             if j >= len(recent):
                 break
             on = self.pane == 1 and j == self.sel[1]
             a = p["list_sel"] if on else p["text"]
-            ui.fill(ry + 1 + i, x + 1, rw - 2, a)
+            ui.fill(y + 1 + i, x + 1, w - 2, a)
+            icons.draw_small(ui, y + 1 + i, x + 1, self._program_of(recent[j]))
             folder, name = os.path.split(short(recent[j]))
-            ui.put(ry + 1 + i, x + 2, pad(name, nw), a)
-            ui.put(ry + 1 + i, x + 4 + nw, clip(folder, rw - 6 - nw)[0], a if on else p["linenum"])
-            self.zones.append((ry + 1 + i, x + 1, x + rw - 1, 1, j))
-        return None
+            ui.put(y + 1 + i, x + 6, pad(name, nw), a)
+            ui.put(y + 1 + i, x + 8 + nw, clip(folder, w - 10 - nw)[0], a if on else p["linenum"])
+            self.zones.append((y + 1 + i, x + 1, x + w - 1, 1, j))
+
+    @staticmethod
+    def _program_of(path):
+        """By the name only: a list is drawn often, and a file may be on a slow disk."""
+        ext = ext_of(path)
+        return "read_book" if ext in BOOKS else FILES.get(ext) or "writer"
 
     def _box(self, y, x, h, w, title, on):
         p = self.pal
@@ -529,7 +591,15 @@ class Home(OfficeApp):
     def on_key(self, k):
         n = len(self.items()) if self.pane == 0 else len(self.office.state.recent)
         sel = self.sel[self.pane]
-        if k in ("Up", "Down"):
+        if self.tiles and self.pane == 0 and k in ("Up", "Down", "Left", "Right"):
+            i = sel + {"Up": -COLUMNS, "Down": COLUMNS, "Left": -1, "Right": 1}[k]
+            if 0 <= i < n:
+                self.sel[0] = i
+            elif k == "Down" and self.office.state.recent:
+                self.pane = 1           # the files are below the programs
+        elif self.tiles and k == "Up" and self.pane == 1 and sel == 0:
+            self.pane = 0
+        elif k in ("Up", "Down"):
             self.sel[self.pane] = (sel + (1 if k == "Down" else -1)) % n if n else 0
         elif k in ("Home", "PgUp"):
             self.sel[self.pane] = 0
@@ -582,6 +652,11 @@ class Home(OfficeApp):
         locals()["cmd_p_" + _n] = lambda self, name=_n: self.office.start(name, self)
     del _n
 
+    def execute(self, cmd):
+        """The keys are the same as in the programs, but there is no document here to undo or to save."""
+        if cmd not in ("undo", "redo", "save", "save_as", "close", "print"):
+            super().execute(cmd)
+
     def new_doc(self):
         """ded makes a text here when a dialog needs a background; this screen is one."""
 
@@ -608,7 +683,7 @@ class Home(OfficeApp):
         rows = [(app, d) for app in self.office.apps.values() for d in app.docs]
         if not rows:
             return self.message(_("Nothing is open yet"))
-        i = self.ui.choose(_("Windows"), ["%s  %s%s" % (pad(_(PROGRAMS[a.NAME][2]), 14), "* " if d.buf.modified else "  ",
+        i = self.ui.choose(_("Windows"), ["%s  %s%s" % (pad(_(PROGRAMS[a.NAME][2]), 20), "* " if d.buf.modified else "  ",
                                                        d.buf.path or d.buf.name) for a, d in rows])
         if i is not None:
             rows[i][0].show_doc(rows[i][1])

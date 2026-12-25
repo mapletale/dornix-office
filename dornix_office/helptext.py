@@ -58,8 +58,8 @@ HELP = {
 ## Home screen
   Arrows, Enter      choose and start a program
   1...9              start by number
-  Tab                recent files
-  F2 text  F4 sheets  F5 database  F6 slides  F7 calendar  F8 contacts
+  Tab, Down          recent files
+  F2 Dornix Editor (DED)  F4 sheets  F5 database  F6 slides  F7 calendar  F8 contacts
   F9                 ready templates: letter, budget, invoice, loan...
   F3                 open any file: the right program is found by its type
   View               currency, decimal comma, first day of the week, reminders
@@ -73,8 +73,8 @@ HELP = {
 ## Главный экран
   Стрелки, Enter     выбрать и запустить программу
   1...9              запустить по номеру
-  Tab                последние файлы
-  F2 текст  F4 таблицы  F5 база  F6 слайды  F7 календарь  F8 контакты
+  Tab, вниз          последние файлы
+  F2 Dornix Editor (DED)  F4 таблицы  F5 база  F6 слайды  F7 календарь  F8 контакты
   F9                 готовые шаблоны: письмо, бюджет, счёт, кредит...
   F3                 открыть любой файл: программа найдётся по его типу
   Вид                валюта, запятая в числах, первый день недели, напоминания
@@ -88,8 +88,8 @@ HELP = {
 ## Écran d'accueil
   Flèches, Entrée    choisir et lancer un programme
   1...9              lancer par numéro
-  Tab                fichiers récents
-  F2 texte   F4 tableur   F5 base   F6 diapos   F7 agenda   F8 contacts
+  Tab, Bas           fichiers récents
+  F2 Dornix Editor (DED)  F4 tableur  F5 base  F6 diapos   F7 agenda   F8 contacts
   F9                 modèles : lettre, budget, facture, prêt...
   F3                 ouvrir un fichier : le programme suit son type
   Affichage          monnaie, virgule, premier jour de la semaine, rappels
@@ -101,8 +101,8 @@ HELP = {
   dornix a.xlsx -c a.csv      convertir sans fenêtre
 """},
     "writer": {"en": """\
-## Text in Dornix Office
-  Everything below is ded, the Dornix Editor. The office adds:
+## Dornix Editor (DED) in Dornix Office
+  Everything below is Dornix Editor (DED). The office adds:
   DOCX, ODT, RTF     open as Markdown and are saved back with formatting
   DOC, PDF, WRI...   open the same way and are saved as DOCX
   Shift+F4           headings, bold, lists, tables, contents, new page
@@ -113,8 +113,8 @@ HELP = {
   # Heading   **bold**   *italic*   - list   1. list   > quotation
   -> to the right      -> in the center <-      | table | table |
 """, "ru": """\
-## Текст в Dornix Office
-  Всё, что ниже, - это ded, Dornix Editor. Офис добавляет:
+## Dornix Editor (DED) в Dornix Office
+  Всё, что ниже, - это Dornix Editor (DED). Офис добавляет:
   DOCX, ODT, RTF     открываются как Markdown и сохраняются с оформлением
   DOC, PDF, WRI...   открываются так же, а сохраняются как DOCX
   Shift+F4           заголовки, жирный, списки, таблицы, оглавление, страница
@@ -125,8 +125,8 @@ HELP = {
   # Заголовок   **жирный**   *курсив*   - список   1. список   > цитата
   -> справа            -> по центру <-           | таблица | таблица |
 """, "fr": """\
-## Texte dans Dornix Office
-  Tout ce qui suit est ded, l'éditeur Dornix. La suite ajoute :
+## Dornix Editor (DED) dans Dornix Office
+  Tout ce qui suit est Dornix Editor (DED). La suite ajoute :
   DOCX, ODT, RTF     s'ouvrent en Markdown et gardent leur mise en forme
   DOC, PDF, WRI...   s'ouvrent de même et sont enregistrés en DOCX
   Maj+F4             titres, gras, listes, tableaux, sommaire, page

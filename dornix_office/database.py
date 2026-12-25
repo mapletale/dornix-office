@@ -204,7 +204,10 @@ class Database(OfficeApp):
             mark = (" ▼" if order[f.name] else " ▲") if f.name in order else ""
             mark += " *" if f.name in filtered else ""
             name = clip(f.name, max(1, w - 2 - len(mark)))[0] + mark
-            ui.put(y, x, pad(" " + name, w), p["tab_active"] if i == self.c else p["tabs"])
+            inner = w - 1 if x + w < W else w       # the last place is for the line between columns
+            ui.put(y, x, pad(" " + name, inner), p["tab_active"] if i == self.c else p["tabs"])
+            if inner < w:
+                ui.put(y, x + inner, "│", p["tabs"])
         cursor = None
         for k in range(n):
             yy = y + 1 + k
@@ -219,8 +222,11 @@ class Database(OfficeApp):
             for i, x, w in self.cols:
                 f = d.fields[i]
                 here = on and i == self.c
+                inner = w - 1 if x + w < W else w
+                if inner < w:
+                    ui.put(yy, x + inner, "│", p["special_cur"] if on else p["eof"])
                 if here and self.edit:
-                    cursor = self.edit.draw(ui, yy, x, w, p["input_focus"], True)
+                    cursor = self.edit.draw(ui, yy, x, inner, p["input_focus"], True)
                     continue
                 v = d.value(num, i)
                 text = f.show(v).replace("\n", " ¶ ")
@@ -228,11 +234,9 @@ class Database(OfficeApp):
                     text = "✓" if v else "·"
                 a = p["list_sel"] if here else base
                 if here:
-                    ui.fill(yy, x, w, a)
+                    ui.fill(yy, x, inner, a)
                 right = type(v) in (int, float)
-                ui.put(yy, x, (pad(text, w - 1, "r") if right else " " + clip(text, w - 2)[0]), a, w)
-                if x + w < W:
-                    ui.put(yy, x + w - 1, "│", p["eof"] if not on else p["special_cur"]) if not here else None
+                ui.put(yy, x, (pad(text, w - 1, "r") if right else " " + clip(text, w - 2)[0]), a, inner)
             self.zones.append((yy, self.top + k, None))
         if not rows:
             text = _("No records yet. Ins - a new record, F10 - menu: fields, import.") if not d.records else \

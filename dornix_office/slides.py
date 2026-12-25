@@ -163,7 +163,7 @@ class Slides(OfficeApp):
     NAME = "slides"
     TITLE = N_("Slides")
     DOC = Deck
-    OPEN = formats.SLIDES + formats.OFFICE_SLIDES
+    OPEN = formats.SLIDES + formats.OFFICE_SLIDES + (".md", ".markdown")
     SAVE = ((".pptx", "PowerPoint"), (".md", "Markdown"))
     FKEYS = [("1", N_("Help"), "help"), ("2", N_("Save"), "save"), ("3", N_("Open"), "open"),
              ("4", N_("Layout"), "cover"), ("5", N_("Show"), "show"), ("6", N_("Window"), "next_doc"),

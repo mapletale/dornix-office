@@ -255,3 +255,39 @@ def test_old_excel_and_powerpoint(tmp_path):
         t.keys("Enter").wait_for("Saved: a.xlsx")
     with Term(tmp_path, "b.ppt") as t:
         t.wait_for("Пункты").wait_for("Подзаголовок")
+
+
+def test_tiles_of_the_home_screen(tmp_path):
+    with Term(tmp_path) as t:
+        t.has("Dornix Editor (DED)", "Database", "Book reader", "F9", "FB2, EPUB")
+        t.keys("Right", "Down").has("Meetings, birthdays")
+        t.keys("Down", "Left", "Up", "Up").has("Letters, notes")
+        y = next(i for i in range(24) if "Contacts" in t.line(i))
+        t.click(y + 1, t.line(y).index("Contacts")).has("The address book is empty")
+        t.keys("F11").has("Programs")
+        (tmp_path / "a.csv").write_text("x,y\n1,2\n")
+        t.keys("F3", *"a.csv").keys("Enter").has("Opened: a.csv").keys("F11")
+        t.keys("Tab").has("Enter - open   Del - remove").keys("Up").lacks("Del - remove")
+        t.keys("Tab", "Enter").has("A1")
+
+
+@pytest.mark.parametrize("rows, cols", [(24, 79), (18, 100), (12, 60), (10, 40), (40, 160)])
+def test_home_screen_of_any_size(tmp_path, rows, cols):
+    with Term(tmp_path, rows=rows, cols=cols, lang="ru") as t:
+        t.has("Программы", "Dornix Editor (DED)")
+        t.keys(*["Down"] * 5)
+        t.keys("Enter", "F11").has("Программы")
+
+
+def test_markdown_as_slides(tmp_path):
+    (tmp_path / "d.md").write_text("# One\n\n- a\n\n---\n\n# Two\n")
+    with Term(tmp_path, "slides", "d.md") as t:
+        t.has("Slide 1 of 2")
+    with Term(tmp_path, "d.md") as t:
+        t.has("DED", "# One")
+
+
+def test_keys_of_documents_do_nothing_at_home(tmp_path):
+    with Term(tmp_path) as t:
+        t.keys("C-z", "C-y", "S-F2", "F2").has("DED")
+        t.keys("F11").has("Programs").lacks("Error")

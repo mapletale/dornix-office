@@ -487,7 +487,7 @@ class OfficeApp:
         from ded import __version__ as ded_version, sysinfo
         rows = sysinfo.collect(self.scr)
         w = max(display_width(_(k)) for k, _v in rows) + 2
-        lines = ["Dornix Office %s" % __version__, "Dornix Editor (ded) %s" % ded_version, "",
+        lines = ["Dornix Office %s" % __version__, "Dornix Editor (DED) %s" % ded_version, "",
                  _("System information:")]
         lines += ["  " + _(k).ljust(w) + v for k, v in rows]
         lines += ["", _("Settings: %s") % config.config_dir()]
@@ -954,6 +954,8 @@ def draw_menubar(app, W, name):
         x += w
     if show_clock:
         ui.put(0, W - len(clock) - 1, clock, p["menu"])
+        if W - x <= len(clock) + display_width(name) + 4:
+            name = getattr(app, "SHORT_TITLE", name)
         n = display_width(name)
         if W - x > len(clock) + n + 4:
             ui.put(0, W - len(clock) - n - 3, name, p["menu_dis"])

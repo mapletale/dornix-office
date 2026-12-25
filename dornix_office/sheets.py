@@ -214,11 +214,13 @@ class Sheets(OfficeApp):
         # names of columns
         ui.fill(y + 1, 0, W, p["tabs"])
         for c, x, w in cols:
-            ui.put(y + 1, x, pad(col_name(c), w, "c"), p["tab_active"] if c1 <= c <= c2 else p["tabs"], W - x)
+            ui.put(y + 1, x, pad(col_name(c), w - 1, "c"), p["tab_active"] if c1 <= c <= c2 else p["tabs"], W - x)
+            if self.grid:
+                ui.put(y + 1, x + w - 1, "│", p["tabs"])
         filtered = {c for c, _t in s.filter[1]} if s.filter else ()
         for c, x, w in cols:
             if c in filtered:
-                ui.put(y + 1, x + w - 1, "▼", p["tab_mod"])
+                ui.put(y + 1, x + max(0, w - 2), "▼", p["tab_mod"])
         for i in range(n):
             yy = y + 2 + i
             if i >= len(rows):
@@ -265,90 +267,92 @@ class Sheets(OfficeApp):
         return a
 
     def _draw_row(self, y, r, cols, W):
+        """The last column of the screen that belongs to a cell is the line between it and the next one.
+        A selected cell is shown exactly between two such lines."""
         d, s, p, ui = self.doc, self.sheet, self.pal, self.ui
         r1, c1, r2, c2 = s.selection()
         base = "curline" if r == s.r else "text"
         ui.fill(y, 0 + GUTTER, W - GUTTER, p[base])
-        grid = self.grid and p.mix("gray", None, base)
+        line = "│" if self.grid else " "
+        gray = p.mix("gray", None, base)
         texts = []                  # drawn after the background: a long text runs over empty cells
         shown = {c: (x, w) for c, x, w in cols}
+        marked = r1 <= r <= r2
+        cells = []                  # (column, last column, x, width, merged, cell with the content)
         for c, x, w in cols:
             m = s.merged(r, c)
-            home = r, c
+            last, home = c, (r, c)
             if m:
                 if c > m[1] and c - 1 in shown:
                     continue        # covered by the cell to the left
                 home = m[:2]
-                w = sum(shown[i][1] for i in range(c, m[3] + 1) if i in shown)
+                inside = [i for i in range(c, m[3] + 1) if i in shown]
+                last, w = inside[-1], sum(shown[i][1] for i in inside)
+            cells.append((c, last, x, w, m, home))
+        fills = [s.style(*cell[5]).fill for cell in cells] + [None]
+        ground = {}                 # column of the screen: color of a text there if it is not the color of the text
+        for i, (c, last, x, w, m, home) in enumerate(cells):
             cell = s.cells.get(home)
             st = cell.style if cell is not None else s.style(*home)
-            selected = r1 <= r <= r2 and c1 <= c <= c2
+            selected = marked and c1 <= c <= c2
             at_cursor = r == s.r and (c == s.c or m and s.merged(s.r, s.c) == m)
-            text = ""
-            if cell is not None and home[0] == r and cell.v is not None:
-                if self.edit and (s,) + home == self.edit_at:
-                    text, color, v = self.edit.text, None, ""
-                elif self.formulas and cell.is_formula:
-                    text, color, v = d.source(*home), None, ""
+            text, color, v = "", None, None
+            edited = self.edit and (s,) + home == self.edit_at
+            if home[0] == r and edited:
+                text, v = self.edit.text, ""
+            elif home[0] == r and cell is not None and cell.v is not None:
+                if self.formulas and cell.is_formula:
+                    text, v = d.source(*home), ""
                 else:
                     text, color, v = d.shown(s, home[0], home[1], w - 1)
-                text = text.replace("\n", " ").replace("\t", " ")
-                a = self._look(st, color, base)
+            text = text.replace("\n", " ").replace("\t", " ")
+            plain = self._look(st, color, base)
+            a = p["list_sel"] if at_cursor else p["sel"] if selected else plain
+            ui.fill(y, x, min(w - 1, W - x), a)
+            # the line: of the block when both sides are in it, of the filling when both have the same one
+            if selected and last < c2:
+                la, mark = p["sel"], " "
+            elif st.fill and fills[i + 1] == st.fill:
+                la, mark = p.mix(None, st.fill, base), " "
             else:
-                a = self._look(st, None, base)
-                v = None
-                if self.edit and (s,) + home == self.edit_at:
-                    text, v = self.edit.text, ""
-            if at_cursor:
-                a = p["list_sel"]
-            elif selected:
-                a = p["sel"]
-            ui.fill(y, x, min(w, W - x), a)
-            if grid and not (st.fill or selected or at_cursor):
-                ui.put(y, x + w - 1, "│", grid)
+                la, mark = gray, line
+            if at_cursor or selected or st.fill:
+                ground.update(dict.fromkeys(range(x, x + w - 1), a))
+            if la != gray:
+                ground[x + w - 1] = la
             if home in s.notes and home[0] == r:
-                ui.put(y, x + w - 1, "■", p.mix("red", st.fill, base) if not (selected or at_cursor) else a)
+                ui.put(y, x + w - 1, "■", p.mix("red", None, base))
+            else:
+                ui.put(y, x + w - 1, mark, la)
             if not text:
                 continue
             number = type(v) in (int, float)
             tw = display_width(text)
             align = st.align or ("r" if number else "c" if isinstance(v, (bool, XlError)) else "l")
-            if tw > w - 1:
-                if number:
-                    text, tw = "#" * (w - 1), w - 1
-                elif align == "l" and not m:
-                    room, k = w, c + 1
-                    while tw >= room and k in shown and not s.merged(r, k):
-                        other = s.cells.get((r, k))
-                        if other is not None and other.v is not None or self.edit and self.edit_at == (s, r, k):
-                            break
-                        room += shown[k][1]
-                        k += 1
-                    text = clip(text, room - (0 if k not in shown else 1))[0]
-                    texts.append((x, text, a, w, c))
-                    continue
-                else:
-                    text = clip(text, w - 1)[0]
-            texts.append((x, pad(text, w - 1, align), a, w, c))
-        for x, text, a, w, c in texts:
-            head, used = clip(text, w)
-            ui.put(y, x, head, a, W - x)
-            rest = text[len(head):]
-            if rest:                # over the neighbours, with their own background
-                k, x = c + 1, x + used
-                while rest and k in shown:
-                    nx, nw = shown[k]
-                    part, used = clip(rest, nx + nw - x)
-                    if not part:
+            if tw > w - 1 and number:
+                text = "#" * (w - 1)
+            elif tw > w - 1 and align == "l" and not m:
+                room, k = w, c + 1
+                while tw >= room and k in shown and not s.merged(r, k):
+                    other = s.cells.get((r, k))
+                    if other is not None and other.v is not None or self.edit and self.edit_at == (s, r, k):
                         break
-                    st = s.style(r, k)
-                    at = p["list_sel"] if (r, k) == (s.r, s.c) else \
-                        p["sel"] if r1 <= r <= r2 and c1 <= k <= c2 else \
-                        a if not st.fill and a not in (p["list_sel"], p["sel"]) else self._look(st, None, base)
-                    ui.put(y, x, part, at, W - x)
-                    rest = rest[len(part):]
-                    x += used
+                    room += shown[k][1]
                     k += 1
+                text = clip(text, room - 1)[0]
+            else:
+                text = pad(text, w - 1, align)
+            texts.append((x, text, self._look(st._replace(fill=None), color, base) if st.fill else plain))
+        for x, text, look in texts:
+            run, start, attr = "", x, None
+            for ch in text:         # over the neighbours with their own background
+                a = ground.get(x, look)
+                if a != attr and run:
+                    ui.put(y, start, run, attr, W - start)
+                    run, start = "", x
+                run, attr = run + ch, a
+                x += display_width(ch)
+            ui.put(y, start, run, attr, W - start)
 
     def _draw_sheet_tabs(self, y, W):
         d, p, ui = self.doc, self.pal, self.ui

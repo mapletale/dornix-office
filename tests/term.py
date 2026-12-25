@@ -65,7 +65,7 @@ class Stream(pyte.ByteStream):
 
 class Term:
     def __init__(self, tmp_path, *args, rows=24, cols=80, lang="en", term="xterm-256color", cfg=None, env=None):
-        self.rows, self.cols = rows, cols
+        self.rows, self.cols, self.term = rows, cols, term
         folder = tmp_path / "cfg" / "ded"
         folder.mkdir(parents=True, exist_ok=True)
         conf = {"language": lang, "restore_session": False}
@@ -122,9 +122,13 @@ class Term:
         return self
 
     def click(self, y, x):
-        """A click with the mouse, in the X10 encoding that curses asks for."""
-        for b in (0, 3):
-            os.write(self.fd, b"\x1b[M" + bytes([32 + b, 33 + x, 33 + y]))
+        """A click with the mouse, in the encoding that the terminal description asks for."""
+        import curses
+        curses.setupterm(self.term, 1)
+        new = (curses.tigetstr("kmous") or b"") == b"\x1b[<"
+        for b, end in ((0, b"M"), (3, b"m")):
+            os.write(self.fd, b"\x1b[<0;%d;%d" % (x + 1, y + 1) + end if new else
+                     b"\x1b[M" + bytes([32 + b, 33 + x, 33 + y]))
             self.pump(0.02)
         self.settle()
         return self

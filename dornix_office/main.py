@@ -11,6 +11,10 @@ from . import __version__, settings, tr
 
 
 def main(argv=None):
+    try:
+        os.getcwd()
+    except OSError:             # the folder was deleted while the shell was in it
+        os.chdir(os.path.expanduser("~"))
     tr.install()
     set_language(settings.first_language() or config.load_config()["language"])
     from .shell import PROGRAMS, Office
