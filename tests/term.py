@@ -117,7 +117,7 @@ class Term:
         for n in names:
             os.write(self.fd, seq(n).encode("utf-8"))
             self.pump(0.02)
-            self.settle(0.06)
+            self.settle(0.3 if n == "Esc" else 0.06)     # Esc and the next key together are Alt+key
         self.settle()
         return self
 
