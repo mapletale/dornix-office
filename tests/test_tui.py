@@ -49,7 +49,7 @@ def test_function_name_and_chart(tmp_path):
     (tmp_path / "s.csv").write_text("Month,Sum\nJan,10\nFeb,20\nMar,5\n")
     with Term(tmp_path, "s.csv", cols=100) as t:
         t.keys("Right", "Down", "S-F9", "Enter", "Enter").settle(0.3)
-        t.has("Jan", "Feb", "Mar").keys("Esc").wait_for("10Menu")
+        t.has("Jan", "Feb", "Mar").keys("Esc").wait_for("Esc - back").keys("Esc").wait_for("10Menu")
         t.keys("C-End", "Down", "=", "A", "V", "E").wait_for("AVERAGE").keys("Tab").has("Functions")
         t.keys("Down", "Enter").has("=AVERAGE(")
 
